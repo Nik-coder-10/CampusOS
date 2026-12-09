@@ -1,5 +1,6 @@
-// CampusOS PostgreSQL schema. Milestone 1 defines the data model only;
-// no live ERP records are imported or written by the demo adapter.
+// CampusOS schema. Milestone 2 adds user-owned academic data, document
+// processing, preparation history, reminders and delivery records.
+// No live ERP record is ever written by the demo connector.
 
 generator client {
   provider = "prisma-client-js"
@@ -30,7 +31,18 @@ enum AuditAction {
   NOTICE_SYNC
   ASSIGNMENT_SYNC
   FILE_VALIDATE
-  ASSIGNMENT_SUBMIT
+  FILE_UPLOAD
+  DOCUMENT_PROCESS
+  ASSIGNMENT_CREATE
+  ASSIGNMENT_UPDATE
+  NOTICE_CREATE
+  NOTICE_UPDATE
+  TIMETABLE_CREATE
+  TIMETABLE_UPDATE
+  ATTENDANCE_IMPORT
+  SUBMISSION_PREPARE
+  SUBMISSION_CONFIRM
+  REMINDER_SCHEDULE
   SETTINGS_UPDATE
 }
 
@@ -43,10 +55,16 @@ model User {
   updatedAt    DateTime             @updatedAt
   profile      StudentProfile?
   attendance   AttendanceRecord[]
+  attendanceImports AttendanceImport[]
   notices      Notice[]
   assignments  Assignment[]
   timetable    TimetableEvent[]
   examinations ExaminationEvent[]
+  documents    DocumentAsset[]
+  submissions  SubmissionPreparation[]
+  reminders    Reminder[]
+  reminderPreference ReminderPreference?
+  notifications InAppNotification[]
   syncRuns     SyncRun[]
   connection   ConnectionMetadata?
 }
@@ -64,55 +82,83 @@ model StudentProfile {
   updatedAt        DateTime @updatedAt
 }
 
+model AttendanceImport {
+  id            String             @id @default(cuid())
+  userId        String
+  user          User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fileName      String
+  rowCount      Int
+  importedCount Int
+  rejectedCount Int
+  createdAt     DateTime           @default(now())
+  records       AttendanceRecord[]
+
+  @@index([userId, createdAt])
+}
+
 model AttendanceRecord {
-  id          String   @id @default(cuid())
+  id          String           @id @default(cuid())
   userId      String
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  importId    String?
+  import      AttendanceImport? @relation(fields: [importId], references: [id], onDelete: SetNull)
   subjectCode String
   subjectName String
   date        DateTime
   /// present | absent | late | excused
   status      String
-  /// demo | erp-live
-  source      String   @default("demo")
-  createdAt   DateTime @default(now())
+  /// demo | manual | imported | erp-live
+  source      String           @default("manual")
+  createdAt   DateTime         @default(now())
 
+  @@unique([userId, subjectCode, date])
   @@index([userId, date])
   @@index([userId, subjectCode])
 }
 
 model Notice {
-  id          String   @id @default(cuid())
+  id            String   @id @default(cuid())
   /// Null for university-wide notices.
-  userId      String?
-  user        User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
-  title       String
-  body        String
+  userId        String?
+  user          User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title         String
+  body          String
   /// academic | administrative | exam | event | placement
-  category    String
-  publishedAt DateTime
-  isPinned    Boolean  @default(false)
-  source      String   @default("demo")
+  category      String
+  publishedAt   DateTime
+  isPinned      Boolean  @default(false)
+  isRead        Boolean  @default(false)
+  isBookmarked  Boolean  @default(false)
+  /// Relative path inside the private storage bucket; never a public URL.
+  attachmentPath String?
+  attachmentName String?
+  source        String   @default("manual")
 
-  @@index([publishedAt])
+  @@index([userId, publishedAt])
+  @@index([userId, isBookmarked])
 }
 
 model Assignment {
-  id          String   @id @default(cuid())
-  userId      String
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  title       String
-  subjectCode String
-  subjectName String
-  description String
-  dueAt       DateTime
-  /// pending | submitted | graded
-  status      String   @default("pending")
-  source      String   @default("demo")
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title           String
+  subjectCode     String
+  subjectName     String
+  description     String
+  dueAt           DateTime
+  /// pending | in_progress | prepared | submitted | overdue | graded
+  status          String   @default("pending")
+  maxFileSizeMb   Int      @default(10)
+  allowedMimeTypes String[] @default(["application/pdf"])
+  source          String   @default("manual")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  submissions     SubmissionPreparation[]
+  reminders       Reminder[]
 
   @@index([userId, dueAt])
+  @@index([userId, status])
 }
 
 model TimetableEvent {
@@ -124,9 +170,10 @@ model TimetableEvent {
   startsAt    DateTime
   endsAt      DateTime
   location    String
+  instructor  String?
   /// class | lab | exam | event
   kind        String
-  source      String   @default("demo")
+  source      String   @default("manual")
 
   @@index([userId, startsAt])
 }
@@ -140,9 +187,111 @@ model ExaminationEvent {
   startsAt    DateTime
   endsAt      DateTime
   venue       String
-  source      String   @default("demo")
+  source      String   @default("manual")
 
   @@index([userId, startsAt])
+}
+
+model DocumentAsset {
+  id             String   @id @default(cuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  originalName   String
+  originalPath   String
+  originalBytes  Int
+  optimizedPath  String?
+  optimizedBytes Int?
+  mimeType       String
+  sha256         String
+  /// uploaded | validated | processed | failed
+  state          String   @default("uploaded")
+  errorMessage   String?
+  createdAt      DateTime @default(now())
+  submissions    SubmissionPreparation[]
+
+  @@index([userId, createdAt])
+}
+
+model SubmissionPreparation {
+  id                String        @id @default(cuid())
+  userId            String
+  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assignmentId      String
+  assignment        Assignment    @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  documentId        String
+  document          DocumentAsset @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  /// preparing | validated | compressed | ready | confirmed
+  state             String        @default("preparing")
+  constraintsChecked Boolean      @default(false)
+  erpConfirmation   String?
+  erpSubmittedAt    DateTime?
+  note              String?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@index([userId, assignmentId])
+  @@index([userId, createdAt])
+}
+
+model ReminderPreference {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  timeZone  String   @default("Asia/Kolkata")
+  enabled   Boolean  @default(true)
+  days7     Boolean  @default(true)
+  days3     Boolean  @default(true)
+  hours24   Boolean  @default(true)
+  hours1    Boolean  @default(true)
+  inApp     Boolean  @default(true)
+  webPush   Boolean  @default(false)
+  updatedAt DateTime @updatedAt
+}
+
+model Reminder {
+  id            String             @id @default(cuid())
+  userId        String
+  user          User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assignmentId  String
+  assignment    Assignment         @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  offsetMinutes Int
+  scheduledAt   DateTime
+  /// scheduled | sent | skipped | cancelled
+  state         String             @default("scheduled")
+  dedupeKey     String             @unique
+  createdAt     DateTime           @default(now())
+  sentAt        DateTime?
+  deliveries    ReminderDelivery[]
+
+  @@index([userId, scheduledAt])
+  @@index([assignmentId])
+}
+
+model ReminderDelivery {
+  id          String   @id @default(cuid())
+  reminderId  String
+  reminder    Reminder @relation(fields: [reminderId], references: [id], onDelete: Cascade)
+  channel     String
+  /// sent | failed
+  status      String
+  detail      String?
+  attemptedAt DateTime @default(now())
+
+  @@index([reminderId, attemptedAt])
+}
+
+model InAppNotification {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title        String
+  body         String
+  assignmentId String?
+  reminderId   String?
+  readAt       DateTime?
+  createdAt    DateTime @default(now())
+
+  @@index([userId, createdAt])
 }
 
 model SyncRun {

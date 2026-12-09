@@ -60,3 +60,49 @@ design decision, not an incomplete scraper.
 Until all six are met, `ERP_CONNECTOR_MODE=live` is intentionally rejected at
 runtime. The demo adapter's stated limitations are rendered in the dashboard and
 Settings pages so no one mistakes fictional records for ERP data.
+
+## Milestone 2 update — integration readiness (2026-12-09)
+
+The public portal was **not re-inspected** in milestone 2. No new endpoint was
+discovered and no request was made to the university. The conclusion above is
+unchanged.
+
+### Explicit capability reporting
+
+`ErpConnector.getCapabilities()` now reports both demo-shaped flags and explicit
+live flags. The JECRC adapter returns:
+
+| Flag | Value | Meaning |
+| --- | --- | --- |
+| `supportsAuthentication` | false | No approved login mechanism; CAPTCHA/OTP must not be automated |
+| `supportsAttendanceSync` | false | No documented attendance endpoint |
+| `supportsNoticeSync` | false | No documented notice endpoint |
+| `supportsAssignmentSync` | false | No documented assignment endpoint |
+| `supportsAssignmentSubmission` | false | No authorized upload path; submission disabled |
+| `supportsTimetableSync` | false | No documented timetable endpoint |
+| `supportsExamSync` | false | No documented examination endpoint |
+
+This is asserted by `packages/erp-connectors/src/capabilities.test.ts`.
+
+### New contracts (interfaces only)
+
+- `OfficialApiIntegration` — future sanctioned Mastersoft API; requires `isAuthorized()` and documented endpoints.
+- `AuthorizedManualImport` — student-supplied CSV/manual data, always stamped `imported`/`manual`.
+- `ErpSynchronizationService` — future authorized background sync; never browser automation.
+
+`JECRC_INTEGRATION_READINESS` records `authorized: false` and the six requirements
+listed above. It is surfaced in connector documentation and tests, not presented
+as a working integration.
+
+### Exact authorization and technical preconditions
+
+1. A signed agreement with JECRC University and Mastersoft naming the permitted data, operations and retention period.
+2. A documented API/sandbox (or approved bulk export) with base URL, schemas, error codes, rate limits and versioning.
+3. Student consent and institution-controlled identity (SAML/OAuth/OIDC). CampusOS must never collect ERP passwords, CAPTCHA answers or OTPs.
+4. Scoped credentials in a managed secret store; `ConnectionMetadata` holds only AES-GCM ciphertext plus a KMS key reference.
+5. Upload constraints (size, MIME types, content scanning, retention) and a human confirmation step before any submission.
+6. Audit log persistence, distributed rate limiting, deletion/export flows and a privacy review.
+
+Until all six are satisfied, live mode stays disabled and all live capability
+flags stay false. Student-owned data entered in CampusOS is explicitly labelled
+and is never upgraded to "verified ERP" status automatically.

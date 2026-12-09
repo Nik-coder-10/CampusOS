@@ -1,89 +1,98 @@
 # Architecture
 
-CampusOS is a **modular monolith** with a single Next.js web application and
-clearly separated packages. ERP access is isolated behind one interface so a
-future university integration never changes the UI.
+CampusOS is a **modular monolith** with a Next.js web app, shared packages and
+independently deployable workers. ERP access stays behind one adapter interface;
+no UI component talks to an ERP.
 
-## Layout
+## Layout (milestone 2)
 
 ```
 apps/
-  web/                     Next.js App Router UI + Next.js API routes
+  web/                     App Router UI, API routes, forms, services
 services/
-  worker/                  Redis/BullMQ jobs (scaffold, no jobs yet)
-  erp-service/             Python FastAPI integration service (scaffold)
+  worker/                  Redis/BullMQ reminder scheduler + dispatcher
+  erp-service/             Python FastAPI scaffold (health only)
 packages/
-  database/                Prisma schema and lazy client
-  shared-types/            Domain models (Zod), business rules, security helpers
-  ui/                      shadcn-style reusable primitives
-  erp-connectors/          Adapter interfaces, registry, JECRC demo connector
-    jecrc-mastersoft/      University-specific configuration/docs placeholder
-docs/                      Architecture, ERP investigation, security, roadmap
+  database/                Prisma schema, migrations, Prisma + JSON data stores
+  shared-types/            Zod domain models and business rules
+  document-processing/     PDF validation + provider-independent compression
+  ui/                      Reusable shadcn-style components + source labels
+  erp-connectors/          Adapter interfaces, capability flags, JECRC demo
+docs/                      Architecture, ERP, security, roadmap
 ```
 
-Dependency direction is one-way: `web → erp-connectors → shared-types`, and
-`web → ui`, `web → database`. No package imports from `web`.
+Dependency direction: `web → erp-connectors → shared-types`, `web → database → shared-types`,
+`web → document-processing → shared-types`, `web → ui`, `worker → database`.
+No package imports from `web`.
 
-## Request flow (milestone 1)
+## Data flow
 
 ```
-Browser
-  → Next.js server component (app/page.tsx)
-  → lib/services/dashboard.ts
-  → getErpConnector()  [server-only; reads ERP_CONNECTOR_MODE]
-  → JecrcMastersoftDemoConnector  [fictional records, source: "demo"]
-  → shared domain functions (attendance / deadline calculations)
-  → presentational dashboard components
+Dashboard / pages (server components)
+  → lib/services or lib/data/views
+  → DataStore (Prisma when DATABASE_URL, JSON fallback otherwise)
+  → shared business rules (attendance, deadlines, reminders, submission)
+
+Mutations (client forms → API routes)
+  → Zod validation → getWriteUserId() → DataStore (userId-scoped)
+  → audit event (redacted) → router.refresh()
+
+Reminders
+  → assignment create/update → scheduleRemindersForUser() → DataStore.syncReminders()
+  → BullMQ `dispatch-due` (or server-evaluated fallback) → notification + delivery record
 ```
 
-API routes handle only health checks and metadata-only file validation. Neither
-performs ERP requests.
+## Store abstraction
 
-## Adapter contract
+`DataStore` exposes explicit `userId`-scoped methods for every resource. Two
+implementations:
 
-`ErpConnector` composes smaller interfaces:
+- `PrismaDataStore` — production, PostgreSQL, transactions for attendance imports
+  and submission confirmations.
+- `LocalJsonStore` — development fallback when `DATABASE_URL` is unset; a
+  gitignored JSON file under `apps/web/.local-data`. It is single-process and not
+  for production.
 
-- `ErpAuthenticator` — authenticate, refreshSession, endSession
-- `StudentProfileProvider` — getStudentProfile
-- `AttendanceProvider` — getAttendance, getAttendanceSummary
-- `NoticeProvider` — getNotices
-- `AssignmentProvider` — getAssignments, submitAssignment
-- `TimetableProvider` — getTimetable
-- `ExaminationProvider` — getExaminations
-- `SyncProvider` — getSyncStatus
+Both produce the same domain types, so the UI is unchanged. `source` is mandatory:
+`demo`, `manual`, `imported`, or `erp-live`.
 
-Each record carries `source: "demo" | "erp-live"`. `getCapabilities()` and
-`getLimitations()` let the UI describe exactly what is available. Unsupported
-operations throw `NotImplementedError` rather than returning plausible-looking
-data.
+## Document engine
 
-## Data and computations
+`DocumentProcessor` is provider-independent. The built-in `PdfLibDocumentProcessor`
+validates extension + MIME + `%PDF` signature, enforces size limits, stores uploads
+under a path-safe relative name, preserves the original, and writes a separate
+`.optimized.pdf`. It re-encodes simple RGB/JPEG images and saves with object
+streams. Storage paths are resolved inside a configured root; traversal throws.
 
-PostgreSQL/Prisma models cover users, roles, profiles, attendance, notices,
-assignments, timetable, exams, sync runs, redacted audit logs and AES-GCM
-encrypted connection metadata. The demo dashboard does not require a database;
-`getPrismaClient()` fails with a clear message if `DATABASE_URL` is absent.
+## Reminders
 
-Business rules (75% attendance threshold, late counts as attended, deadline
-urgency, file allowlists, audit redaction) live in `packages/shared-types` and
-are covered by unit tests. UI components do not reimplement them.
+Offsets: 10080 / 4320 / 1440 / 60 minutes. Times are formatted in Asia/Kolkata.
+`reconcileReminders` diffs desired vs persisted plans using unique dedupe keys;
+changed deadlines cancel old keys and create new ones. BullMQ worker jobs are
+disabled unless `WORKER_ENABLED=true` and `REDIS_URL` are set.
 
-## Deployment
+## ERP adapter contract
 
-- `apps/web` → Vercel (Node.js runtime; server components and API routes).
-- `services/worker` → independent Node host with Redis (future).
-- `services/erp-service` → independent Python/FastAPI host (future).
-- PostgreSQL and private Supabase Storage are external managed services.
+`ErpConnector` still composes auth, profile, attendance, notices, assignments,
+timetable, exams and sync providers. Milestone 2 adds explicit live flags:
+`supportsAuthentication`, `supportsAttendanceSync`, `supportsNoticeSync`,
+`supportsAssignmentSync`, `supportsAssignmentSubmission`, `supportsTimetableSync`,
+`supportsExamSync`. The JECRC connector reports **all false**. Separate contracts
+(`OfficialApiIntegration`, `AuthorizedManualImport`, `ErpSynchronizationService`)
+describe future authorized work without implementing it.
 
-The in-memory rate limiter is suitable only for local development; Vercel's
-distributed runtime requires Redis-backed limiting before production.
+## Security boundary
 
-## Design decisions and trade-offs
+The session selector is a development identity shim, not authentication. All data
+is scoped by a validated user id, mutations call `ensureUser()`, and audit events
+are redacted before storage. No credentials, cookies or OTPs are accepted.
 
-| Decision | Why | Alternative / cost |
+## Trade-offs
+
+| Decision | Why | Cost |
 | --- | --- | --- |
-| Demo adapter instead of scraper | No authorized API; CAPTCHA/OTP must not be bypassed | Real data unavailable until an official integration exists |
-| Server-only connector registry | Keeps mode selection and any future secrets out of client bundles | Cannot switch connector from browser settings; intentional |
-| Source tag on every record | Prevents mock data being mistaken for ERP data | Slightly larger payload |
-| Source-level workspace packages | No build step needed for shared code in milestone 1 | Requires `transpilePackages` in Next config |
-| In-memory rate limit | Zero infrastructure for local demo | Not shared across instances; Redis planned |
+| JSON fallback store | No local PostgreSQL daemon; app remains runnable | Single-process, no production use |
+| Dev identity shim | Enables isolation testing without inventing auth | Must be replaced before real data |
+| PDF-only processing | Explicit milestone requirement | Other document types rejected |
+| Lossy image recompression | Simple provider with no native binaries | Some color spaces untouched |
+| Server-evaluated reminder fallback | Works without Redis | Not durable across restarts |

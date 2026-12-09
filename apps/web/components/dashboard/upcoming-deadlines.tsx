@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ArrowRight, Clock3 } from "lucide-react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, EmptyState } from "@campusos/ui";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle, EmptyState, SourceBadge } from "@campusos/ui";
 import { deadlineLabel, deadlineUrgency, formatDate } from "@/lib/format";
 import type { Assignment } from "@campusos/shared-types";
 
@@ -43,6 +43,7 @@ export function UpcomingDeadlines({ assignments }: { assignments: Assignment[] }
                       <p className="mt-0.5 text-[11px] text-muted-foreground">
                         {deadlineLabel(assignment.dueAt)} · {formatDate(assignment.dueAt)}
                       </p>
+                      <div className="mt-1"><SourceBadge source={assignment.source} /></div>
                     </div>
                   </div>
                 </li>

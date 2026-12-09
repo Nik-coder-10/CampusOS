@@ -8,6 +8,7 @@ import {
   CardHeader,
   CardTitle,
   EmptyState,
+  SourceBadge,
 } from "@campusos/ui";
 import { deadlineLabel, deadlineUrgency } from "@/lib/format";
 import type { Assignment } from "@campusos/shared-types";
@@ -42,6 +43,7 @@ export function PendingAssignments({ assignments }: { assignments: Assignment[] 
                     <p className="mt-0.5 truncate font-mono text-[10px] text-muted-foreground">
                       {assignment.subjectCode} · {assignment.subjectName}
                     </p>
+                    <div className="mt-1"><SourceBadge source={assignment.source} /></div>
                   </div>
                   <div className="shrink-0 text-right">
                     <p className="text-xs font-medium">{deadlineLabel(assignment.dueAt)}</p>

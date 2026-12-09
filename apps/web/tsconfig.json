@@ -12,10 +12,12 @@
     "paths": {
       "@/*": ["./*"],
       "@campusos/shared-types": ["../../packages/shared-types/src/index.ts"],
+      "@campusos/document-processing": ["../../packages/document-processing/src/index.ts"],
       "@campusos/erp-connectors": ["../../packages/erp-connectors/src/index.ts"],
       "@campusos/erp-connectors/jecrc-mastersoft": ["../../packages/erp-connectors/src/jecrc-mastersoft/index.ts"],
       "@campusos/ui": ["../../packages/ui/src/index.ts"],
-      "@campusos/database": ["../../packages/database/src/index.ts"]
+      "@campusos/database": ["../../packages/database/src/index.ts"],
+      "@campusos/worker/reminders": ["../../services/worker/src/reminders.ts"]
     }
   },
   "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],

@@ -25,6 +25,25 @@ connection.
 - KMS envelope encryption for connection metadata and secret-manager integration.
 - Consent records, data export/deletion flows and a privacy review.
 
+## Milestone 2 additions
+
+- **Source labelling:** every record carries `demo`, `manual`, `imported` or `erp-live`; the UI renders a distinct badge for each. Imported/manual data is never promoted to verified ERP status.
+- **User scoping:** every `DataStore` method requires `userId` and filters on it. Tests verify cross-user reads, updates and deletes are denied.
+- **Development identity shim:** `/api/session` only selects a demo user via an HttpOnly cookie. It is explicitly `isRealAuthentication: false` and must be replaced with institution-approved SSO before real data is stored.
+- **PDF controls:** extension, MIME and `%PDF` signature must agree; size limits are configurable; names are sanitized; paths are resolved inside a private root; originals are never overwritten; optimized copies are separate.
+- **Submission safety:** a preparation reaching `ready` is *not* a submission. Only a student-entered confirmation plus timestamp can reach `confirmed`, and the UI states that CampusOS did not submit to the ERP.
+- **Reminder integrity:** unique dedupe keys prevent duplicates; a changed deadline cancels old keys and creates new ones; delivery records and in-app notifications are written server-side.
+- **Audit:** attendance imports, uploads, processing, assignment/notice/timetable mutations, submission preparation/confirmation and reminder scheduling emit redacted audit events.
+
+## Still deferred before production
+
+- Real authentication, authorization policy enforcement and CSRF protection.
+- Redis-backed distributed rate limiting (the current limiter is in-memory).
+- KMS envelope encryption for connection metadata and secret-manager integration.
+- Malware scanning / magic-byte verification for notice attachments beyond PDF signature checks.
+- Web Push delivery (interface only today) and durable notification preferences across devices.
+- Database-backed audit retention policy and privacy review.
+
 ## Dependency audit status
 
 At milestone 1, `npm audit` reports four high-severity advisories in

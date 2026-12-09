@@ -198,6 +198,10 @@ function buildNotices(now: Date): Notice[] {
     category: draft.category,
     publishedAt: atTime(now, -draft.daysAgo, 10, 30),
     isPinned: draft.isPinned,
+    isRead: false,
+    isBookmarked: false,
+    attachmentPath: null,
+    attachmentName: null,
     source: "demo",
   }));
 }

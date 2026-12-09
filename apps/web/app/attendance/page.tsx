@@ -1,6 +1,9 @@
 import Link from "next/link";
-import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, EmptyState, cn } from "@campusos/ui";
+import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, EmptyState, SourceBadge, cn } from "@campusos/ui";
+import { attendanceProjections } from "@campusos/shared-types";
+import { AttendanceManager } from "@/components/forms/attendance-manager";
 import { AttendanceOverview } from "@/components/dashboard/attendance-overview";
+import { getUserData } from "@/lib/data/views";
 import { SubjectAttendance } from "@/components/dashboard/subject-attendance";
 import { PageHeader } from "@/components/page-header";
 import { formatDay } from "@/lib/format";
@@ -23,13 +26,73 @@ export default async function AttendancePage({
 }) {
   const { subject } = await searchParams;
   const data = await getAttendancePageData(subject);
+  const userData = await getUserData();
+  const projections = attendanceProjections(userData.attendance);
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="Attendance"
-        description="Review fictional attendance records by subject. Live ERP attendance is not connected."
+        description="Add, import and analyse attendance. Demo, manual and imported records are labelled separately; no data is ERP-verified."
       />
+
+      <div className="grid gap-5 lg:grid-cols-2">
+        <AttendanceManager imports={userData.imports} />
+        <Card>
+          <CardHeader>
+            <CardTitle>Attendance projections</CardTitle>
+            <CardDescription>Consecutive classes needed to reach 75%, 80% and 85%</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {projections.length === 0 ? (
+              <EmptyState title="No imported or manual records" description="Add an attendance record or import a CSV to see projections." />
+            ) : (
+              <ul className="divide-y divide-border">
+                {projections.map((projection) => (
+                  <li key={projection.subject.subjectCode} className="py-3 first:pt-0 last:pb-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-medium">{projection.subject.subjectName}</p>
+                      <SourceBadge source={projection.subject.source} />
+                    </div>
+                    <p className="mt-1 text-[11px] text-muted-foreground">
+                      {projection.subject.present}/{projection.subject.total} attended · {projection.subject.percentage}%
+                      {projection.shortage ? " · below 75%" : ""}
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-2 text-[11px]">
+                      {([75, 80, 85] as const).map((target) => (
+                        <span key={target} className="rounded-md bg-muted px-2 py-1">
+                          {target}%: <strong>{projection.targets[target] ?? "n/a"}</strong> classes
+                        </span>
+                      ))}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Your attendance records</CardTitle>
+          <CardDescription>{userData.attendance.length} manual/imported records</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {userData.attendance.length === 0 ? (
+            <EmptyState title="No user-owned attendance records" description="Demo records below are fictional and not your data." />
+          ) : (
+            <ul className="divide-y divide-border">
+              {userData.attendance.slice(0, 12).map((record) => (
+                <li key={record.id} className="flex items-center justify-between gap-3 py-2 text-xs first:pt-0 last:pb-0">
+                  <span className="truncate">{record.subjectName} <span className="font-mono text-[10px] text-muted-foreground">{record.date}</span></span>
+                  <span className="flex shrink-0 items-center gap-2"><Badge variant="default" className="capitalize">{record.status}</Badge><SourceBadge source={record.source} /></span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
 
       <div className="flex flex-wrap gap-2">
         <Link

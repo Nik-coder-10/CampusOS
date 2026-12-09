@@ -1,142 +1,156 @@
-# CampusOS — JECRC Student ERP Companion (Milestone 1)
+# CampusOS — JECRC Student ERP Companion (Milestone 2)
 
-A modern, responsive student workspace built with Next.js. **This build is a
-demo**: every record is fictional, tagged `source: "demo"`, and clearly labelled
-in the UI. It does **not** log in to, read from, or submit anything to the JECRC
-Mastersoft ERP.
+Milestone 2 makes academic management functional **independently of live ERP access**.
+Students can import and analyse attendance, manage assignments/notices/timetables,
+validate and optimize PDFs, prepare submissions, and receive server-side deadline
+reminders. The JECRC/Mastersoft connector remains demo-only and honest: there is
+**no ERP login, CAPTCHA handling, scraping or automated submission**.
 
 See [`docs/erp-integration.md`](docs/erp-integration.md) for the public-interface
-investigation and why no live connector is implemented yet.
+investigation and authorization requirements.
 
-## Folder structure
+## Updated project structure
 
 ```
 CampusOS/
-├─ apps/web/                       Next.js App Router application
-│  ├─ app/                         Pages, layouts, loading/error, API routes
-│  ├─ components/                  App shell, theme, dashboard sections
-│  └─ lib/                         Services, formatting, security helpers
+├─ apps/web/                       Next.js App Router UI + API routes
+│  ├─ app/api/                     attendance, assignments, notices, timetable,
+│  │                               examinations, documents, submissions,
+│  │                               reminders, notifications, session
+│  ├─ app/{documents,submissions,notifications}/   new pages
+│  ├─ components/forms/            client forms with loading/error/success states
+│  └─ lib/{auth,data,security,services}/
 ├─ services/
-│  ├─ worker/                      Redis/BullMQ scaffold (no jobs yet)
+│  ├─ worker/                      Redis/BullMQ reminder scheduler + dispatcher
 │  └─ erp-service/                 FastAPI scaffold (health only)
 ├─ packages/
-│  ├─ database/                    Prisma schema + lazy client
-│  ├─ shared-types/                Zod domain models, business logic, tests
-│  ├─ ui/                          Reusable shadcn-style components
-│  └─ erp-connectors/              Adapter interfaces, registry, demo connector
-│     └─ jecrc-mastersoft/         University-specific placeholder docs
-├─ docs/                           Architecture, ERP, security, roadmap
-├─ .env.example                    Placeholder environment variables
-└─ package.json                    npm workspaces + scripts
+│  ├─ database/                    Prisma schema, migrations, Prisma + JSON stores
+│  ├─ shared-types/                Zod models, projection/CSV/reminder/submission rules
+│  ├─ document-processing/         PDF-only validation + replaceable processor
+│  ├─ ui/                          shadcn-style primitives + source labels
+│  └─ erp-connectors/              Adapter interfaces, capability flags, JECRC demo
+├─ docs/                           architecture, ERP, security, roadmap
+└─ .env.example
 ```
 
-## Prerequisites
+## Implemented modules
 
-- Node.js ≥ 22.6 (used by the built-in TypeScript test runner; Node 22.23 verified), npm 10+
-- Python 3.11+ (only for the optional FastAPI scaffold)
-- Docker (optional, for local PostgreSQL)
-- PostgreSQL (only needed for Prisma commands / future data features)
+| Module | What works now |
+| --- | --- |
+| Attendance | Manual entry, CSV import with row-level validation, history, 75/80/85% consecutive-class projections, shortage flags |
+| Assignments | CRUD, six states, filtering/sorting, deadline reminders, dashboard deadlines |
+| Notices | CRUD, categories, bookmark/read state, PDF attachment validation |
+| Timetable | Event CRUD with classroom/instructor, exam dates, calendar and weekly views |
+| Documents | PDF extension/MIME/magic-byte validation, size limits, path-traversal-safe storage, original preserved, separate optimized copy with reduction stats |
+| Submissions | `preparing → validated → compressed → ready → confirmed`; receipt and timestamp entered by the student only |
+| Reminders | 7d/3d/24h/1h offsets, Asia/Kolkata, per-user preferences, dedupe keys, deadline-change rescheduling, in-app notifications and delivery records |
+| Audit & isolation | Redacted audit events, explicit `userId` scoping in every store method |
 
-## Installation and running locally
+## Local setup
 
 ```bash
-# 1. Install workspace dependencies
 npm install
-
-# 2. Generate the Prisma client (no database needed for generation)
 npm run db:generate
-
-# 3. Create your local environment file
-copy .env.example .env.local        # Windows
-# cp .env.example .env.local        # macOS/Linux
-
-# 4. Start the app
-npm run dev
+copy .env.example .env.local        # Next.js
+copy .env.example .env              # Prisma CLI
+npm run dev                         # http://localhost:3000
 ```
 
-Open <http://localhost:3000>. Dark mode follows your system setting and can be
-toggled in the header.
+No database is required for local evaluation: without `DATABASE_URL`, CampusOS uses
+a gitignored JSON store under `apps/web/.local-data`. Uploaded PDFs are stored under
+`apps/web/.local-storage` (or `CAMPUSOS_STORAGE_DIR`). Both are private paths, never
+served as public URLs. Demo data remains clearly labelled and separate.
 
-Optional PostgreSQL via Docker:
+### PostgreSQL (optional but recommended)
 
 ```bash
 docker run --name campusos-db -e POSTGRES_PASSWORD=postgres \
   -e POSTGRES_DB=campusos -p 5432:5432 -d postgres:16
 ```
 
-The Prisma CLI loads `.env` (not `.env.local`), so copy the example to `.env` as
-well, set `DATABASE_URL` in both files, then run `npm run db:push`. Both are
-gitignored.
+Set `DATABASE_URL` in both `.env` and `.env.local`, then:
+
+```bash
+npx prisma migrate deploy --schema packages/database/prisma/schema.prisma
+# or: npm run db:push
+```
+
+The initial migration is at
+`packages/database/prisma/migrations/20261209000000_init/migration.sql`. It creates
+all tables, enums, constraints and indexes (including the attendance uniqueness
+constraint and per-user indexes on assignments, notices, reminders and documents).
+
+### Redis/BullMQ worker (optional)
+
+```bash
+# With REDIS_URL set:
+npm run dev -w @campusos/worker
+```
+
+Set `WORKER_ENABLED=true` and `REDIS_URL=redis://...`. Without Redis, due reminders
+are evaluated server-side when reminder APIs are called. This is a documented
+development fallback, never a browser timer.
 
 ## Environment variables
 
-Documented in `.env.example`. Values are placeholders; never commit real ones.
+See `.env.example`. Key additions in milestone 2: `CAMPUSOS_DATA_DIR`,
+`CAMPUSOS_STORAGE_DIR`, `REDIS_URL`, `WORKER_ENABLED`. No secret values are ever
+displayed in the UI; Settings only reports whether a variable is present.
 
-| Variable | Purpose | Milestone 1 behavior |
-| --- | --- | --- |
-| `DATABASE_URL` | PostgreSQL connection | Optional; only database commands need it |
-| `ERP_CONNECTOR_MODE` | `demo` or `live` | `demo` only; `live` is rejected with a clear error |
-| `ERP_BASE_URL`, `ERP_CLIENT_ID`, `ERP_CLIENT_SECRET_REF` | Future authorized integration | Left blank; secret *reference* only, never a secret value |
-| `SUPABASE_URL`, `SUPABASE_BUCKET`, `SUPABASE_SERVICE_ROLE_KEY_REF` | Private submission storage | Unused |
-| `REDIS_URL`, `WORKER_ENABLED` | BullMQ jobs | Unused |
+## New API endpoints
 
-## Database schema
-
-Defined in `packages/database/prisma/schema.prisma`: `User` (with `Role`),
-`StudentProfile`, `AttendanceRecord`, `Notice`, `Assignment`, `TimetableEvent`,
-`ExaminationEvent`, `SyncRun`, `AuditLog`, and `ConnectionMetadata` (AES-GCM
-ciphertext + KMS key reference). Records carry a `source` field and indexes on
-user/date keys.
-
-## Implemented features
-
-- Premium responsive dashboard with welcome, overall attendance, subject-wise attendance, pending assignments, upcoming deadlines, recent notices, schedule (classes + exams) and synchronization status
-- Light/dark themes, reusable component library, loading/error/empty states
-- Attendance and deadline business logic with unit tests (75% threshold, urgency, sorting)
-- Adapter interfaces for authentication, profile, attendance, notices, assignments/submission, timetable, exams and sync
-- Explicitly labelled JECRC demo connector; authentication and submission throw `NotImplementedError`
-- Placeholder pages for attendance, notices, assignments, timetable and settings (with filters)
-- Zod-validated, rate-limited metadata-only file preflight API and redacted audit events
-- Security and architecture documentation
-
-## Pending integrations
-
-- Official JECRC/Mastersoft API or approved SSO + data API (authorization required)
-- Live authentication and session management (student authenticates through the university)
-- Live attendance, notices, assignments, timetable and exam retrieval
-- Assignment submission, automatic compression and deadline reminders
-- Redis/BullMQ sync jobs, Supabase private storage, database-backed audit logs
-- Distributed rate limiting, KMS secret integration, consent/retention flows
-
-## Scripts
-
-| Command | Description |
+| Endpoint | Operations |
 | --- | --- |
-| `npm run dev` | Start Next.js dev server |
-| `npm run build` / `npm run start` | Production build / serve |
-| `npm run typecheck` | Strict TypeScript check across workspaces |
-| `npm test` | Run unit tests with Node's built-in test runner |
-| `npm run db:generate` | Generate Prisma client |
-| `npm run db:push` | Push schema to local PostgreSQL |
-| `npm run db:migrate` | Create a development migration |
+| `/api/session` | GET/POST development identity shim (not authentication) |
+| `/api/attendance` | GET list/projections, POST manual record, DELETE by id |
+| `/api/attendance/import` | POST multipart CSV import |
+| `/api/assignments` | GET/POST/PATCH/DELETE |
+| `/api/notices` | GET/POST/PATCH/DELETE (PDF attachment supported) |
+| `/api/timetable` | GET/POST/PATCH/DELETE |
+| `/api/examinations` | GET/POST |
+| `/api/documents` | GET list, POST multipart PDF upload + optional compression |
+| `/api/submissions` | GET/POST/PATCH (validate, compress, ready, confirm) |
+| `/api/reminders` | GET/POST (sync/dispatch)/PATCH preferences |
+| `/api/notifications` | GET/PATCH mark read |
 
-## Deployment
+All mutations are validated with Zod, scoped to the request user, and audited.
 
-Deploy `apps/web` to Vercel. Keep `ERP_CONNECTOR_MODE=demo` until an authorized
-integration exists. Workers and the FastAPI scaffold should be hosted
-independently; never place ERP secrets in the Next.js client bundle.
+## Tests and verification
+
+```bash
+npm run typecheck   # all 7 workspaces
+npm test            # 37 tests, all passing
+npm run build       # Next.js 16 production build
+```
+
+Coverage includes attendance math and projections, CSV validation, deadlines,
+reminder scheduling/dedupe/rescheduling, submission transitions, PDF validation,
+image optimization, corrupted-document handling, student isolation, and ERP
+capability reporting. API workflows were smoke-tested end-to-end, including CSV
+import, PDF upload/compression, the full preparation flow, reminder dispatch and
+cross-user isolation.
+
+## Migration details
+
+Prisma 6 schema changes: new `AttendanceImport`, `DocumentAsset`,
+`SubmissionPreparation`, `ReminderPreference`, `Reminder`, `ReminderDelivery` and
+`InAppNotification` models; expanded `Assignment` (statuses, size/MIME limits),
+`Notice` (read/bookmark/attachment), `TimetableEvent` (instructor), extended
+`AuditAction`, and new indexes/uniqueness. Demo data is never written by the ERP
+connector. The JSON fallback mirrors the same shapes for local development.
+
+## Remaining limitations
+
+- No authorized JECRC/Mastersoft API. All live capability flags remain `false`; no login or submission automation exists.
+- The session selector is a **development identity shim**, not real authentication. Replace with institution-approved SSO before storing real student data.
+- The in-memory rate limiter is dev-only; use Redis-backed limiting in production.
+- Web Push is interface-only; no push notifications are sent.
+- PDF optimization targets simple RGB/JPEG images and object streams; other color spaces are preserved unchanged.
+- No local PostgreSQL/Redis daemon was available during development; Prisma schema, generated client and migration SQL were validated, but a live database was not exercised here.
 
 ## Honesty note
 
-No part of this repository performs an ERP login, solves a CAPTCHA, posts a form
-to the university portal, or submits an assignment. Demo data is fictional and
-is always labelled as such.
-
-### Dependency audit note
-
-`npm audit` reports four high-severity advisories in `deepmerge-ts` / `effect`,
-which are pulled in only by the **Prisma 6 CLI** (`deepmerge-ts` used when
-processing our own trusted schema at generate/migrate time). They are not part
-of the running app or its server bundle. Migrating to Prisma 7 requires driver
-adapters, a new generator target and `prisma.config.ts`; it is tracked in the
-roadmap rather than rushed into the foundation milestone.
+Demo records are fictional and labelled `Demo data`. Manual and imported records
+are labelled `Manual` / `Imported`. A preparation is never reported as submitted
+to JECRC unless the student enters an ERP confirmation and timestamp; even then it
+is described as student-reported, not ERP-verified.

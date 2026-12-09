@@ -1,37 +1,40 @@
 # Roadmap
 
-Status is explicit: nothing below is marked "done" unless it exists in code.
+Status is explicit: nothing is marked "done" unless it exists in code.
 
 ## Milestone 1 — foundation (complete)
 
-- [x] Environment inspection and dependency version selection
-- [x] npm workspace monorepo: `apps/web`, `packages/*`, `services/*`
-- [x] Next.js App Router, strict TypeScript, Tailwind CSS, shadcn-style primitives, light/dark mode
-- [x] PostgreSQL/Prisma schema (users, RBAC, academic records, audit, encrypted metadata)
-- [x] ERP adapter interfaces + JECRC demo connector with limitations
-- [x] Dashboard with eight clearly labelled demo-data sections
-- [x] Attendance, notices, assignments, timetable and settings pages
-- [x] Loading, error and empty states; Zod validation; rate limiting; audit redaction
-- [x] `.env.example`, documentation and unit tests for business logic
+- [x] Environment inspection, npm workspaces, Next.js/TypeScript/Tailwind/shadcn-style UI
+- [x] Prisma/PostgreSQL schema, adapter interfaces, JECRC demo connector
+- [x] Dashboard with eight labelled demo-data sections and placeholder pages
+- [x] Validation, in-memory rate limiting, audit redaction, documentation, 12 tests
 
-## Milestone 2 — authorization and data import (blocked on university approval)
+## Milestone 2 — integration readiness & academic automation (complete)
 
-- [ ] Written integration agreement and documented API/sandbox from JECRC/Mastersoft
-- [ ] Student consent and institution-approved authentication (no ERP password capture)
+- [x] Attendance manual entry, CSV import, history, 75/80/85% projections, shortage detection
+- [x] Assignment CRUD, six states, filters, dashboard deadlines
+- [x] Notice CRUD with categories, bookmarks, read state and validated PDF attachments
+- [x] Timetable editor with instructor/classroom and calendar/weekly views; exam dates
+- [x] Provider-independent PDF engine: PDF-only validation, limits, safe storage, preserved original, separate optimized copy, corruption handling
+- [x] Submission preparation flow with explicit student-entered ERP confirmation
+- [x] Reminder engine: 7d/3d/24h/1h, Asia/Kolkata, preferences, dedupe, rescheduling, BullMQ worker, in-app notifications and delivery records
+- [x] Expanded Prisma schema, initial migration, Prisma + JSON stores, user isolation, audit events
+- [x] Explicit live capability flags and future integration contracts; JECRC reports all false
+- [x] New pages/forms with loading, empty, error and success states; 37 tests passing
+
+## Blocked on university authorization (not implemented)
+
+- [ ] Written JECRC/Mastersoft integration agreement and documented API/sandbox
+- [ ] Institution-approved SSO/consent flow replacing the dev identity shim
 - [ ] Authorized live connector behind `ErpConnector` (read-only first)
-- [ ] Redis/BullMQ synchronization jobs with backoff and audit persistence
-- [ ] Supabase private storage and signed, short-lived upload URLs
-- [ ] Prisma 7 migration (driver adapters + new generator) to clear CLI-only dependency advisories
+- [ ] Authorized ERP submission, only after upload constraints and review are published
+- [ ] Supabase private storage provider and KMS-backed connection metadata
+- [ ] Redis-backed distributed rate limiting and durable audit persistence
+- [ ] Prisma 7 migration (driver adapters + new generator) to clear CLI-only advisories
 
-## Milestone 3 — student workflows (blocked on milestone 2)
+## Future milestones
 
-- [ ] Deadline reminders (email/push) with explicit opt-in
-- [ ] Document compression with preview and per-file confirmation
-- [ ] Assignment submission only if explicitly authorized, with receipt and audit trail
+- [ ] Web Push provider behind the notification abstraction
+- [ ] Document compression alternatives (qpdf/Ghostscript provider) behind `DocumentProcessor`
 - [ ] Academic performance trends and exam countdown
-
-## Explicit non-goals for milestone 1
-
-No real ERP login, no CAPTCHA/OTP handling, no scraping, no automated
-submissions, no fabricated "live" status, and no presentation of demo data as
-university records.
+- [ ] Full privacy/retention and deletion workflows

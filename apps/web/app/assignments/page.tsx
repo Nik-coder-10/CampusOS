@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { FileX2, Info } from "lucide-react";
-import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, EmptyState, cn } from "@campusos/ui";
+import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, EmptyState, SourceBadge, cn } from "@campusos/ui";
+import { AssignmentForm } from "@/components/forms/assignment-form";
 import { PageHeader } from "@/components/page-header";
+import { getUserData } from "@/lib/data/views";
 import { deadlineLabel, deadlineUrgency, formatDate } from "@/lib/format";
 import { getAssignmentsPageData } from "@/lib/services/erp-data";
 import type { AssignmentStatus } from "@campusos/shared-types";
@@ -18,13 +20,43 @@ export default async function AssignmentsPage({
   const { status } = await searchParams;
   const active = STATUSES.find((item) => item === status);
   const { assignments } = await getAssignmentsPageData(active);
+  const userData = await getUserData();
+  const ownAssignments = active
+    ? userData.assignments.filter((item) => item.status === active)
+    : userData.assignments;
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="Assignments"
-        description="Track demo assignments and deadlines. Submission to the ERP is not available in milestone 1."
+        description="Create and track your own assignments. Demo records are shown separately and never treated as your data."
       />
+
+      <AssignmentForm />
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Your assignments</CardTitle>
+          <CardDescription>{ownAssignments.length} manually entered records</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {ownAssignments.length === 0 ? (
+            <EmptyState title="No assignments yet" description="Use the form above to add your first assignment." />
+          ) : (
+            <ul className="divide-y divide-border">
+              {ownAssignments.map((assignment) => (
+                <li key={assignment.id} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">{assignment.title}</p>
+                    <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">{assignment.subjectCode} · {deadlineLabel(assignment.dueAt)}</p>
+                  </div>
+                  <div className="flex shrink-0 gap-2"><Badge variant="default" className="capitalize">{assignment.status}</Badge><SourceBadge source={assignment.source} /></div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
 
       <div className="flex flex-wrap gap-2">
         <Link

@@ -1,4 +1,6 @@
+import { getDataStore } from "@campusos/database";
 import { getErpConnector } from "@campusos/erp-connectors";
+import { getRequestUserId } from "@/lib/auth/session";
 import {
   MS_PER_DAY,
   overallAttendance,
@@ -35,6 +37,8 @@ export interface DashboardViewModel {
  */
 export async function getDashboardViewModel(now: Date = new Date()): Promise<DashboardViewModel> {
   const connector = getErpConnector();
+  const store = getDataStore();
+  const userId = await getRequestUserId();
   const weekAhead = new Date(now.getTime() + 7 * MS_PER_DAY);
   const termAhead = new Date(now.getTime() + 60 * MS_PER_DAY);
 
@@ -50,13 +54,22 @@ export async function getDashboardViewModel(now: Date = new Date()): Promise<Das
       connector.getSyncStatus(null),
     ]);
 
+  const [userAssignments, userNotices] = await Promise.all([
+    store.listAssignments(userId),
+    store.listNotices(userId),
+  ]);
+  const allAssignments = [...assignments, ...userAssignments];
+  const allNotices = [...notices, ...userNotices]
+    .sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime())
+    .slice(0, 4);
+
   return {
     profile,
     overall: overallAttendance(attendance),
     subjects,
-    pending: pendingAssignments(assignments),
-    deadlines: upcomingDeadlines(assignments, now),
-    notices,
+    pending: pendingAssignments(allAssignments),
+    deadlines: upcomingDeadlines(allAssignments, now),
+    notices: allNotices,
     timetable,
     examinations,
     sync,

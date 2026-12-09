@@ -13,8 +13,8 @@
     "dev": "npm run dev -w @campusos/web",
     "build": "npm run build -w @campusos/web",
     "start": "npm run start -w @campusos/web",
-    "typecheck": "npm run typecheck -w @campusos/shared-types && npm run typecheck -w @campusos/erp-connectors && npm run typecheck -w @campusos/database && npm run typecheck -w @campusos/ui && npm run typecheck -w @campusos/web",
-    "test": "node --test packages/shared-types/src/business/attendance.test.ts packages/shared-types/src/business/deadlines.test.ts packages/shared-types/src/security/security.test.ts",
+    "typecheck": "npm run typecheck -w @campusos/shared-types && npm run typecheck -w @campusos/erp-connectors && npm run typecheck -w @campusos/document-processing && npm run typecheck -w @campusos/database && npm run typecheck -w @campusos/ui && npm run typecheck -w @campusos/worker && npm run typecheck -w @campusos/web",
+    "test": "node --test packages/shared-types/src/business/*.test.ts packages/shared-types/src/security/*.test.ts packages/erp-connectors/src/*.test.ts packages/document-processing/src/*.test.ts packages/database/src/*.test.ts services/worker/src/*.test.ts",
     "db:generate": "prisma generate --schema packages/database/prisma/schema.prisma",
     "db:push": "prisma db push --schema packages/database/prisma/schema.prisma",
     "db:migrate": "prisma migrate dev --schema packages/database/prisma/schema.prisma"

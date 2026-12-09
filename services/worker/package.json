@@ -3,9 +3,19 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./reminders": "./src/reminders.ts"
+  },
   "scripts": {
     "dev": "tsx src/index.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@campusos/database": "0.1.0",
+    "@campusos/shared-types": "0.1.0",
+    "bullmq": "6.7.13",
+    "ioredis": "6.1.1"
   },
   "devDependencies": {
     "@types/node": "22.20.7",

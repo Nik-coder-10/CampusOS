@@ -1,16 +1,28 @@
-import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, EmptyState } from "@campusos/ui";
+import Link from "next/link";
+import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, EmptyState, cn } from "@campusos/ui";
+import { TimetableEditor } from "@/components/forms/timetable-editor";
 import { PageHeader } from "@/components/page-header";
+import { getUserData } from "@/lib/data/views";
 import { formatDate, formatDay, formatDayKey, formatTime } from "@/lib/format";
 import { getTimetablePageData } from "@/lib/services/erp-data";
 import type { TimetableEvent } from "@campusos/shared-types";
 
 export const dynamic = "force-dynamic";
 
-export default async function TimetablePage() {
+export default async function TimetablePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ view?: string }>;
+}) {
+  const { view } = await searchParams;
+  const activeView = view === "week" ? "week" : "calendar";
   const { events, examinations } = await getTimetablePageData();
+  const userData = await getUserData();
 
+  const allEvents = [...events, ...userData.timetable];
+  const allExaminations = [...examinations, ...userData.examinations];
   const grouped = new Map<string, TimetableEvent[]>();
-  for (const event of events) {
+  for (const event of allEvents) {
     const key = formatDayKey(event.startsAt);
     const bucket = grouped.get(key) ?? [];
     bucket.push(event);
@@ -22,13 +34,20 @@ export default async function TimetablePage() {
     <div className="space-y-5">
       <PageHeader
         title="Timetable & exams"
-        description="Demo class schedule for the next two weeks and upcoming examination dates."
+        description="Maintain your weekly timetable and examination dates. Demo and manual entries are labelled separately."
       />
+
+      <div className="flex gap-2">
+        <Link href="/timetable?view=calendar" className={cn("rounded-full border px-3 py-1.5 text-xs", activeView === "calendar" ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground hover:bg-muted")}>Calendar view</Link>
+        <Link href="/timetable?view=week" className={cn("rounded-full border px-3 py-1.5 text-xs", activeView === "week" ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground hover:bg-muted")}>Weekly view</Link>
+      </div>
+
+      <TimetableEditor events={userData.timetable} examinations={userData.examinations} />
 
       <Card>
         <CardHeader>
-          <CardTitle>Weekly schedule</CardTitle>
-          <CardDescription>{events.length} demo events</CardDescription>
+          <CardTitle>{activeView === "week" ? "Weekly timetable" : "Calendar schedule"}</CardTitle>
+          <CardDescription>{allEvents.length} events · {allExaminations.length} examinations</CardDescription>
         </CardHeader>
         <CardContent>
           {days.length === 0 ? (
@@ -51,7 +70,7 @@ export default async function TimetablePage() {
                         </span>
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-medium">{event.title}</p>
-                          <p className="text-[11px] text-muted-foreground">{event.location}</p>
+                          <p className="text-[11px] text-muted-foreground">{event.location}{event.instructor ? ` · ${event.instructor}` : ""}</p>
                         </div>
                         <Badge variant="default" className="w-fit capitalize">
                           {event.kind}
@@ -69,14 +88,14 @@ export default async function TimetablePage() {
       <Card>
         <CardHeader>
           <CardTitle>Examination schedule</CardTitle>
-          <CardDescription>{examinations.length} upcoming demo examinations</CardDescription>
+          <CardDescription>{allExaminations.length} upcoming examinations</CardDescription>
         </CardHeader>
         <CardContent>
-          {examinations.length === 0 ? (
-            <EmptyState title="No examinations" description="No demo exams are scheduled." />
+          {allExaminations.length === 0 ? (
+            <EmptyState title="No examinations" description="No exams are scheduled." />
           ) : (
             <ul className="divide-y divide-border">
-              {examinations.map((exam) => (
+              {allExaminations.map((exam) => (
                 <li key={exam.id} className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <p className="text-sm font-medium">{exam.title}</p>

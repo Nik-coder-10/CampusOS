@@ -1,11 +1,12 @@
 import type { ConnectorMode } from "@campusos/shared-types";
-import { UnsupportedConnectorModeError } from "./errors";
-import { JecrcMastersoftDemoConnector } from "./jecrc-mastersoft";
-import type { ErpConnector } from "./interfaces";
+import { UnsupportedConnectorModeError } from "./errors.ts";
+import { JecrcMastersoftDemoConnector } from "./jecrc-mastersoft/index.ts";
+import type { ErpConnector } from "./interfaces.ts";
 
-export * from "./errors";
-export * from "./interfaces";
-export { JecrcMastersoftDemoConnector } from "./jecrc-mastersoft";
+export * from "./errors.ts";
+export * from "./interfaces.ts";
+export * from "./integration-contracts.ts";
+export { JecrcMastersoftDemoConnector } from "./jecrc-mastersoft/index.ts";
 
 /** Server-side only: reads process.env and must never be bundled into the client. */
 export function resolveConnectorMode(

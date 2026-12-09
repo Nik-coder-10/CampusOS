@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { Pin } from "lucide-react";
-import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, EmptyState, cn } from "@campusos/ui";
+import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, EmptyState, SourceBadge, cn } from "@campusos/ui";
+import { NoticeManager } from "@/components/forms/notice-manager";
 import { PageHeader } from "@/components/page-header";
+import { getUserData } from "@/lib/data/views";
 import { formatDate } from "@/lib/format";
 import { getNoticesPageData } from "@/lib/services/erp-data";
 import type { NoticeCategory } from "@campusos/shared-types";
@@ -24,13 +26,19 @@ export default async function NoticesPage({
   const { category } = await searchParams;
   const active = CATEGORIES.find((item) => item === category);
   const { notices } = await getNoticesPageData(active);
+  const userData = await getUserData();
+  const ownNotices = active
+    ? userData.notices.filter((item) => item.category === active)
+    : userData.notices;
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="Notices"
-        description="A demo notice board. Real announcements remain authoritative only on the university ERP."
+        description="Maintain your own notices, bookmarks and read status. Demo announcements remain fictional."
       />
+
+      <NoticeManager notices={ownNotices} />
 
       <div className="flex flex-wrap gap-2">
         <Link
@@ -86,6 +94,7 @@ export default async function NoticesPage({
                     <Badge variant="default" className="capitalize">
                       {notice.category}
                     </Badge>
+                    <SourceBadge source={notice.source} />
                     <span className="text-[11px] text-muted-foreground">
                       {formatDate(notice.publishedAt)}
                     </span>

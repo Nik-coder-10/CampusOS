@@ -4,9 +4,11 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   transpilePackages: [
     "@campusos/ui",
+    "@campusos/document-processing",
     "@campusos/shared-types",
     "@campusos/erp-connectors",
     "@campusos/database",
+    "@campusos/worker",
   ],
   agentRules: false,
   experimental: {

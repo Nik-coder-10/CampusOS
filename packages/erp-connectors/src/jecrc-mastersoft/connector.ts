@@ -17,12 +17,12 @@ import {
   type SyncStatus,
   type TimetableEvent,
 } from "@campusos/shared-types";
-import { NotImplementedError } from "../errors";
+import { NotImplementedError } from "../errors.ts";
 import type {
   ErpConnector,
   SubmissionReceipt,
-} from "../interfaces";
-import { buildDemoData } from "./demo-data";
+} from "../interfaces.ts";
+import { buildDemoData } from "./demo-data.ts";
 
 export const JECRC_DEMO_LIMITATIONS = [
   "No official public API for JECRC student records has been published or authorized.",
@@ -55,6 +55,13 @@ export class JecrcMastersoftDemoConnector implements ErpConnector {
       submission: false,
       timetable: true,
       examinations: true,
+      supportsAuthentication: false,
+      supportsAttendanceSync: false,
+      supportsNoticeSync: false,
+      supportsAssignmentSync: false,
+      supportsAssignmentSubmission: false,
+      supportsTimetableSync: false,
+      supportsExamSync: false,
     };
   }
 

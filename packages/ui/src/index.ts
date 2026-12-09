@@ -8,3 +8,4 @@ export * from "./components/separator";
 export * from "./components/skeleton";
 export * from "./components/empty-state";
 export * from "./components/demo-badge";
+export * from "./components/source-badge";

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ArrowRight, Pin } from "lucide-react";
-import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, EmptyState } from "@campusos/ui";
+import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, EmptyState, SourceBadge } from "@campusos/ui";
 import { formatDate } from "@/lib/format";
 import type { Notice } from "@campusos/shared-types";
 
@@ -36,6 +36,7 @@ export function RecentNotices({ notices }: { notices: Notice[] }) {
                   <Badge variant="default" className="capitalize">
                     {notice.category}
                   </Badge>
+                  <SourceBadge source={notice.source} />
                   <span className="text-[10px] text-muted-foreground">{formatDate(notice.publishedAt)}</span>
                 </div>
               </li>

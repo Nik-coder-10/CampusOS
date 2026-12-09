@@ -20,7 +20,12 @@ import { getPrismaClient } from "./client.ts";
 import { defaultPreference } from "./local-store.ts";
 import type {
   AssignmentPatch,
+  AuthTokenRecord,
+  AuthUser,
   DataStore,
+  PushDeliveryRecord,
+  PushSubscriptionRecord,
+  SessionRecord,
   DocumentPatch,
   NewAssignment,
   NewDocumentAsset,
@@ -47,7 +52,77 @@ type Row = {
   reminder: import("@prisma/client").Reminder;
   preference: import("@prisma/client").ReminderPreference;
   notification: import("@prisma/client").InAppNotification;
+  user: import("@prisma/client").User;
+  session: import("@prisma/client").Session;
+  token: import("@prisma/client").EmailVerificationToken;
+  push: import("@prisma/client").WebPushSubscription;
+  pushDelivery: import("@prisma/client").PushDelivery;
 };
+
+function mapAuthUser(row: Row["user"]): AuthUser {
+  return {
+    id: row.id,
+    email: row.email,
+    name: row.name,
+    passwordHash: row.passwordHash,
+    emailVerifiedAt: row.emailVerifiedAt?.toISOString() ?? null,
+    role: row.role,
+    failedLoginAttempts: row.failedLoginAttempts,
+    lockedUntil: row.lockedUntil?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+function mapSession(row: Row["session"]): SessionRecord {
+  return {
+    id: row.id,
+    userId: row.userId,
+    tokenHash: row.tokenHash,
+    expiresAt: row.expiresAt.toISOString(),
+    revokedAt: row.revokedAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+    lastUsedAt: row.lastUsedAt.toISOString(),
+    ipHash: row.ipHash,
+    userAgent: row.userAgent,
+  };
+}
+
+function mapToken(row: Row["token"]): AuthTokenRecord {
+  return {
+    id: row.id,
+    userId: row.userId,
+    tokenHash: row.tokenHash,
+    expiresAt: row.expiresAt.toISOString(),
+    consumedAt: row.consumedAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+function mapPushSubscription(row: Row["push"]): PushSubscriptionRecord {
+  return {
+    id: row.id,
+    userId: row.userId,
+    endpoint: row.endpoint,
+    p256dh: row.p256dh,
+    auth: row.auth,
+    userAgent: row.userAgent,
+    revokedAt: row.revokedAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+function mapPushDelivery(row: Row["pushDelivery"]): PushDeliveryRecord {
+  return {
+    id: row.id,
+    userId: row.userId,
+    subscriptionId: row.subscriptionId,
+    reminderId: row.reminderId,
+    noticeId: row.noticeId,
+    status: row.status,
+    error: row.error,
+    attemptedAt: row.attemptedAt.toISOString(),
+  };
+}
 
 function mapAttendance(row: Row["attendance"]): AttendanceRecord {
   return {
@@ -206,7 +281,9 @@ function mapNotification(row: Row["notification"]): InAppNotification {
 }
 
 const AUDIT_ACTIONS: readonly string[] = [
-  "LOGIN", "LOGOUT", "ATTENDANCE_SYNC", "NOTICE_SYNC", "ASSIGNMENT_SYNC",
+  "REGISTER", "LOGIN", "LOGIN_FAILED", "LOGOUT", "LOGOUT_ALL", "EMAIL_VERIFY",
+  "PASSWORD_RESET_REQUEST", "PASSWORD_RESET_COMPLETE", "WEBPUSH_SUBSCRIBE",
+  "WEBPUSH_REVOKE", "ATTENDANCE_SYNC", "NOTICE_SYNC", "ASSIGNMENT_SYNC",
   "FILE_VALIDATE", "FILE_UPLOAD", "DOCUMENT_PROCESS", "ASSIGNMENT_CREATE",
   "ASSIGNMENT_UPDATE", "NOTICE_CREATE", "NOTICE_UPDATE", "TIMETABLE_CREATE",
   "TIMETABLE_UPDATE", "ATTENDANCE_IMPORT", "SUBMISSION_PREPARE",
@@ -215,17 +292,171 @@ const AUDIT_ACTIONS: readonly string[] = [
 
 /** Production store. Requires DATABASE_URL and an applied migration. */
 export class PrismaDataStore implements DataStore {
-  async ensureUser(userId: string): Promise<void> {
-    const prisma = getPrismaClient();
-    await prisma.user.upsert({
-      where: { email: `${userId}@local.campusos.demo` },
-      create: {
-        email: `${userId}@local.campusos.demo`,
-        name: "Demo Student",
-        id: userId,
-      },
-      update: {},
+  async createUser(input: { email: string; name: string; passwordHash: string }): Promise<AuthUser> {
+    const row = await getPrismaClient().user.create({ data: input });
+    return mapAuthUser(row);
+  }
+
+  async getUserByEmail(email: string): Promise<AuthUser | null> {
+    const row = await getPrismaClient().user.findUnique({ where: { email } });
+    return row ? mapAuthUser(row) : null;
+  }
+
+  async getUserById(id: string): Promise<AuthUser | null> {
+    const row = await getPrismaClient().user.findUnique({ where: { id } });
+    return row ? mapAuthUser(row) : null;
+  }
+
+  async markEmailVerified(userId: string, at: string): Promise<void> {
+    await getPrismaClient().user.update({
+      where: { id: userId },
+      data: { emailVerifiedAt: new Date(at) },
     });
+  }
+
+  async setPasswordHash(userId: string, passwordHash: string): Promise<void> {
+    await getPrismaClient().user.update({
+      where: { id: userId },
+      data: { passwordHash, failedLoginAttempts: 0, lockedUntil: null },
+    });
+  }
+
+  async recordFailedLogin(userId: string, at: string, lockedUntil: string | null): Promise<void> {
+    await getPrismaClient().user.update({
+      where: { id: userId },
+      data: { failedLoginAttempts: { increment: 1 }, lockedUntil: lockedUntil ? new Date(lockedUntil) : null },
+    });
+    void at;
+  }
+
+  async clearLoginFailures(userId: string): Promise<void> {
+    await getPrismaClient().user.update({
+      where: { id: userId },
+      data: { failedLoginAttempts: 0, lockedUntil: null },
+    });
+  }
+
+  async createSession(input: {
+    userId: string;
+    tokenHash: string;
+    expiresAt: string;
+    ipHash?: string | null;
+    userAgent?: string | null;
+  }): Promise<SessionRecord> {
+    const row = await getPrismaClient().session.create({
+      data: {
+        userId: input.userId,
+        tokenHash: input.tokenHash,
+        expiresAt: new Date(input.expiresAt),
+        ipHash: input.ipHash ?? null,
+        userAgent: input.userAgent ?? null,
+      },
+    });
+    return mapSession(row);
+  }
+
+  async getSessionByTokenHash(tokenHash: string): Promise<SessionRecord | null> {
+    const row = await getPrismaClient().session.findUnique({ where: { tokenHash } });
+    return row ? mapSession(row) : null;
+  }
+
+  async touchSession(id: string, at: string): Promise<void> {
+    await getPrismaClient().session.update({ where: { id }, data: { lastUsedAt: new Date(at) } });
+  }
+
+  async revokeSession(id: string, at: string): Promise<void> {
+    await getPrismaClient().session.update({ where: { id }, data: { revokedAt: new Date(at) } });
+  }
+
+  async revokeAllSessions(userId: string, at: string): Promise<void> {
+    await getPrismaClient().session.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: new Date(at) },
+    });
+  }
+
+  async createEmailToken(input: { userId: string; tokenHash: string; expiresAt: string }): Promise<AuthTokenRecord> {
+    const row = await getPrismaClient().emailVerificationToken.create({
+      data: { userId: input.userId, tokenHash: input.tokenHash, expiresAt: new Date(input.expiresAt) },
+    });
+    return mapToken(row);
+  }
+
+  async consumeEmailToken(tokenHash: string, at: string): Promise<AuthTokenRecord | null> {
+    const row = await getPrismaClient().emailVerificationToken.findUnique({ where: { tokenHash } });
+    if (!row || row.consumedAt || row.expiresAt.getTime() <= new Date(at).getTime()) return null;
+    const updated = await getPrismaClient().emailVerificationToken.update({
+      where: { id: row.id },
+      data: { consumedAt: new Date(at) },
+    });
+    return mapToken(updated);
+  }
+
+  async createResetToken(input: { userId: string; tokenHash: string; expiresAt: string }): Promise<AuthTokenRecord> {
+    const row = await getPrismaClient().passwordResetToken.create({
+      data: { userId: input.userId, tokenHash: input.tokenHash, expiresAt: new Date(input.expiresAt) },
+    });
+    return mapToken(row);
+  }
+
+  async consumeResetToken(tokenHash: string, at: string): Promise<AuthTokenRecord | null> {
+    const row = await getPrismaClient().passwordResetToken.findUnique({ where: { tokenHash } });
+    if (!row || row.consumedAt || row.expiresAt.getTime() <= new Date(at).getTime()) return null;
+    const updated = await getPrismaClient().passwordResetToken.update({
+      where: { id: row.id },
+      data: { consumedAt: new Date(at) },
+    });
+    return mapToken(updated);
+  }
+
+  async addPushSubscription(input: {
+    userId: string;
+    endpoint: string;
+    p256dh: string;
+    auth: string;
+    userAgent?: string | null;
+  }): Promise<PushSubscriptionRecord> {
+    const row = await getPrismaClient().webPushSubscription.upsert({
+      where: { endpoint: input.endpoint },
+      create: { ...input, userAgent: input.userAgent ?? null },
+      update: { userId: input.userId, p256dh: input.p256dh, auth: input.auth, revokedAt: null },
+    });
+    return mapPushSubscription(row);
+  }
+
+  async listPushSubscriptions(userId: string): Promise<PushSubscriptionRecord[]> {
+    const rows = await getPrismaClient().webPushSubscription.findMany({
+      where: { userId, revokedAt: null },
+    });
+    return rows.map(mapPushSubscription);
+  }
+
+  async revokePushSubscription(userId: string, endpoint: string, at: string): Promise<boolean> {
+    const result = await getPrismaClient().webPushSubscription.updateMany({
+      where: { userId, endpoint, revokedAt: null },
+      data: { revokedAt: new Date(at) },
+    });
+    return result.count > 0;
+  }
+
+  async recordPushDelivery(input: {
+    userId: string;
+    subscriptionId?: string | null;
+    reminderId?: string | null;
+    noticeId?: string | null;
+    status: string;
+    error?: string | null;
+  }): Promise<PushDeliveryRecord> {
+    const row = await getPrismaClient().pushDelivery.create({ data: input });
+    return mapPushDelivery(row);
+  }
+
+  async listPushDeliveries(userId: string): Promise<PushDeliveryRecord[]> {
+    const rows = await getPrismaClient().pushDelivery.findMany({
+      where: { userId },
+      orderBy: { attemptedAt: "desc" },
+    });
+    return rows.map(mapPushDelivery);
   }
 
   async listAttendance(userId: string): Promise<AttendanceRecord[]> {
@@ -448,6 +679,11 @@ export class PrismaDataStore implements DataStore {
     if (result.count === 0) return null;
     const updated = await getPrismaClient().documentAsset.findFirst({ where: { id, userId } });
     return updated ? mapDocument(updated) : null;
+  }
+
+  async deleteDocument(userId: string, id: string): Promise<boolean> {
+    const result = await getPrismaClient().documentAsset.deleteMany({ where: { id, userId } });
+    return result.count > 0;
   }
 
   async createSubmission(userId: string, input: NewSubmission): Promise<SubmissionPreparation> {

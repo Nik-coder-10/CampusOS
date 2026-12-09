@@ -1,4 +1,5 @@
 "use client";
+import { apiFetch } from "@/lib/client/api";
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -24,7 +25,7 @@ export function AttendanceManager({ imports }: { imports: AttendanceImport[] }) 
     const form = new FormData();
     form.append("file", file);
     try {
-      const response = await fetch("/api/attendance/import", { method: "POST", body: form });
+      const response = await apiFetch("/api/attendance/import", { method: "POST", body: form });
       const data: { imported?: number; rejected?: number; error?: string } = await response.json();
       if (!response.ok) throw new Error(data.error ?? "Import failed");
       setStatus({
@@ -44,7 +45,7 @@ export function AttendanceManager({ imports }: { imports: AttendanceImport[] }) 
     setBusy(true);
     setStatus(null);
     try {
-      const response = await fetch("/api/attendance", {
+      const response = await apiFetch("/api/attendance", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(fields),

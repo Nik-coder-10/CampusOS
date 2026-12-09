@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import { getDataStore } from "@campusos/database";
 import { parseAttendanceCsv } from "@campusos/shared-types";
-import { getWriteUserId } from "@/lib/auth/session";
+import { requireCsrf, requireUserId } from "@/lib/auth/session";
 import { badRequest, serverError } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
   try {
+    await requireCsrf(request);
     const form = await request.formData();
     const file = form.get("file");
     if (!(file instanceof File)) return badRequest("CSV file is required");
@@ -17,7 +18,7 @@ export async function POST(request: Request) {
     if (parsed.records.length === 0) {
       return badRequest("No valid attendance rows found", parsed.errors);
     }
-    const userId = await getWriteUserId();
+    const userId = await requireUserId();
     const result = await getDataStore().addAttendance(userId, parsed.records, {
       fileName: file.name,
       rowCount: parsed.rowCount,

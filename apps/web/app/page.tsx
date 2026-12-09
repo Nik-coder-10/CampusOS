@@ -6,11 +6,13 @@ import { SyncStatusCard } from "@/components/dashboard/sync-status";
 import { TimetablePreview } from "@/components/dashboard/timetable-preview";
 import { UpcomingDeadlines } from "@/components/dashboard/upcoming-deadlines";
 import { WelcomeSection } from "@/components/dashboard/welcome-section";
+import { requirePageUser } from "@/lib/auth/session";
 import { getDashboardViewModel } from "@/lib/services/dashboard";
 
 export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
+  await requirePageUser();
   const data = await getDashboardViewModel();
 
   return (

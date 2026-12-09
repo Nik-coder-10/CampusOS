@@ -1,9 +1,10 @@
 import { getDataStore } from "@campusos/database";
-import { getRequestUserId } from "@/lib/auth/session";
+import { requirePageUser } from "@/lib/auth/session";
 
-/** Server-side composition of all student-owned records for a single user. */
+/** Server-side composition of all student-owned records for the signed-in user. */
 export async function getUserData() {
-  const userId = await getRequestUserId();
+  const user = await requirePageUser();
+  const userId = user.id;
   const store = getDataStore();
   const [attendance, imports, assignments, notices, timetable, examinations, documents, submissions, preferences, reminders, notifications] =
     await Promise.all([
@@ -22,6 +23,7 @@ export async function getUserData() {
 
   return {
     userId,
+    user,
     attendance,
     imports,
     assignments,

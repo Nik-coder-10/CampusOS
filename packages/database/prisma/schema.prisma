@@ -1,5 +1,5 @@
-// CampusOS schema. Milestone 2 adds user-owned academic data, document
-// processing, preparation history, reminders and delivery records.
+// CampusOS schema. Milestone 3 adds real authentication, sessions, email
+// verification, password reset and Web Push delivery records.
 // No live ERP record is ever written by the demo connector.
 
 generator client {
@@ -25,8 +25,16 @@ enum SyncState {
 }
 
 enum AuditAction {
+  REGISTER
   LOGIN
+  LOGIN_FAILED
   LOGOUT
+  LOGOUT_ALL
+  EMAIL_VERIFY
+  PASSWORD_RESET_REQUEST
+  PASSWORD_RESET_COMPLETE
+  WEBPUSH_SUBSCRIBE
+  WEBPUSH_REVOKE
   ATTENDANCE_SYNC
   NOTICE_SYNC
   ASSIGNMENT_SYNC
@@ -47,12 +55,22 @@ enum AuditAction {
 }
 
 model User {
-  id           String               @id @default(cuid())
-  email        String               @unique
-  name         String
-  role         Role                 @default(STUDENT)
-  createdAt    DateTime             @default(now())
-  updatedAt    DateTime             @updatedAt
+  id                 String               @id @default(cuid())
+  email              String               @unique
+  name               String
+  /// Argon2id PHC string. Never store plaintext or ERP passwords here.
+  passwordHash       String
+  emailVerifiedAt    DateTime?
+  role               Role                 @default(STUDENT)
+  failedLoginAttempts Int                 @default(0)
+  lockedUntil        DateTime?
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+  sessions           Session[]
+  emailTokens        EmailVerificationToken[]
+  resetTokens        PasswordResetToken[]
+  pushSubscriptions  WebPushSubscription[]
+  pushDeliveries     PushDelivery[]
   profile      StudentProfile?
   attendance   AttendanceRecord[]
   attendanceImports AttendanceImport[]
@@ -333,4 +351,75 @@ model ConnectionMetadata {
   authTag   Bytes
   encrypted Bytes
   updatedAt DateTime @updatedAt
+}
+
+/// Opaque session id is the cookie value; only its SHA-256 hash is stored.
+model Session {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime  @default(now())
+  ipHash     String?
+  userAgent  String?
+
+  @@index([userId, expiresAt])
+  @@index([expiresAt])
+}
+
+model EmailVerificationToken {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model PasswordResetToken {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model WebPushSubscription {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint   String    @unique
+  p256dh     String
+  auth       String
+  userAgent  String?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId, revokedAt])
+}
+
+model PushDelivery {
+  id             String   @id @default(cuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subscriptionId String?
+  reminderId     String?
+  noticeId       String?
+  /// sent | failed | expired
+  status         String
+  error          String?
+  attemptedAt    DateTime @default(now())
+
+  @@index([userId, attemptedAt])
+  @@index([reminderId])
 }

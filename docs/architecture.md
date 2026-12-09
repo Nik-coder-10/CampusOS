@@ -1,98 +1,70 @@
 # Architecture
 
-CampusOS is a **modular monolith** with a Next.js web app, shared packages and
-independently deployable workers. ERP access stays behind one adapter interface;
-no UI component talks to an ERP.
+CampusOS is a modular monolith with a Next.js web app, shared packages and
+independent workers. ERP access stays behind one adapter; no UI component talks
+to an ERP.
 
-## Layout (milestone 2)
+## Layout (milestone 3)
 
 ```
-apps/
-  web/                     App Router UI, API routes, forms, services
-services/
-  worker/                  Redis/BullMQ reminder scheduler + dispatcher
-  erp-service/             Python FastAPI scaffold (health only)
+apps/web/                 App Router UI, API routes, auth flows, service worker
 packages/
-  database/                Prisma schema, migrations, Prisma + JSON data stores
-  shared-types/            Zod domain models and business rules
-  document-processing/     PDF validation + provider-independent compression
-  ui/                      Reusable shadcn-style components + source labels
-  erp-connectors/          Adapter interfaces, capability flags, JECRC demo
-docs/                      Architecture, ERP, security, roadmap
+  auth/                   Argon2id, tokens, CSRF and input schemas
+  database/               Prisma schema, migrations, Prisma store (dev JSON removed in prod)
+  document-processing/    PDF engine + private storage providers (Supabase/local dev)
+  push/                   VAPID Web Push sender with delivery records
+  shared-types/           Zod domain models and business rules
+  ui/                     Reusable components
+  erp-connectors/         Adapter interfaces, capability flags, JECRC demo only
+services/
+  worker/                 BullMQ reminders, retries, dead-letter queue, monitoring
+  erp-service/            FastAPI scaffold (health only)
 ```
 
-Dependency direction: `web → erp-connectors → shared-types`, `web → database → shared-types`,
-`web → document-processing → shared-types`, `web → ui`, `worker → database`.
-No package imports from `web`.
+## Authentication and authorization
 
-## Data flow
+- Registration → Argon2id hash (`@noble/hashes`, pure JS) → email verification token → login.
+- Login creates a random opaque session token. Only its SHA-256 hash is stored in `Session`.
+- Cookie: `HttpOnly`, `SameSite=Lax`, `Secure` in production, 12-hour expiry.
+- Mutations require a double-submit CSRF token bound to the session id.
+- `requireUserId()` is called on every protected API route; `requirePageUser()` redirects unauthenticated/unverified visitors.
+- User ids are never accepted as an authorization mechanism from request parameters.
+- Session revocation, logout-all, login lockout after 5 failures, one-hour reset tokens.
 
-```
-Dashboard / pages (server components)
-  → lib/services or lib/data/views
-  → DataStore (Prisma when DATABASE_URL, JSON fallback otherwise)
-  → shared business rules (attendance, deadlines, reminders, submission)
+## Production guards
 
-Mutations (client forms → API routes)
-  → Zod validation → getWriteUserId() → DataStore (userId-scoped)
-  → audit event (redacted) → router.refresh()
+- `getDataStore()` throws when `DATABASE_URL` is missing and `NODE_ENV=production`. The JSON store is development-only.
+- `getObjectStorage()` requires `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in production.
+- `getEmailProvider()` requires `RESEND_API_KEY` in production.
+- `CSRF_SECRET` and VAPID keys are required where those features are enabled in production.
 
-Reminders
-  → assignment create/update → scheduleRemindersForUser() → DataStore.syncReminders()
-  → BullMQ `dispatch-due` (or server-evaluated fallback) → notification + delivery record
-```
+## Storage flow
 
-## Store abstraction
+PDF bytes are validated (extension/MIME/`%PDF`), staged in a temporary directory,
+optimized into a separate file, and uploaded to a private bucket under a
+`userId/` prefix. Signed URLs expire in 60 seconds. Deletion removes both
+original and optimized objects after ownership is verified. Failed optimization
+leaves the original intact and can be retried from stored bytes.
 
-`DataStore` exposes explicit `userId`-scoped methods for every resource. Two
-implementations:
+## Background work
 
-- `PrismaDataStore` — production, PostgreSQL, transactions for attendance imports
-  and submission confirmations.
-- `LocalJsonStore` — development fallback when `DATABASE_URL` is unset; a
-  gitignored JSON file under `apps/web/.local-data`. It is single-process and not
-  for production.
+BullMQ jobs: `dispatch-due` (recurring, 30s), `sync-reminders`. Jobs use
+exponential backoff, three attempts and stable IDs; failed jobs after all
+attempts move to `campusos-reminders-dlq`. Queue counts are available through
+an ADMIN-only endpoint. Redis also backs the distributed rate limiter (fail-closed
+in production).
 
-Both produce the same domain types, so the UI is unchanged. `source` is mandatory:
-`demo`, `manual`, `imported`, or `erp-live`.
+## ERP adapter
 
-## Document engine
-
-`DocumentProcessor` is provider-independent. The built-in `PdfLibDocumentProcessor`
-validates extension + MIME + `%PDF` signature, enforces size limits, stores uploads
-under a path-safe relative name, preserves the original, and writes a separate
-`.optimized.pdf`. It re-encodes simple RGB/JPEG images and saves with object
-streams. Storage paths are resolved inside a configured root; traversal throws.
-
-## Reminders
-
-Offsets: 10080 / 4320 / 1440 / 60 minutes. Times are formatted in Asia/Kolkata.
-`reconcileReminders` diffs desired vs persisted plans using unique dedupe keys;
-changed deadlines cancel old keys and create new ones. BullMQ worker jobs are
-disabled unless `WORKER_ENABLED=true` and `REDIS_URL` are set.
-
-## ERP adapter contract
-
-`ErpConnector` still composes auth, profile, attendance, notices, assignments,
-timetable, exams and sync providers. Milestone 2 adds explicit live flags:
-`supportsAuthentication`, `supportsAttendanceSync`, `supportsNoticeSync`,
-`supportsAssignmentSync`, `supportsAssignmentSubmission`, `supportsTimetableSync`,
-`supportsExamSync`. The JECRC connector reports **all false**. Separate contracts
-(`OfficialApiIntegration`, `AuthorizedManualImport`, `ErpSynchronizationService`)
-describe future authorized work without implementing it.
-
-## Security boundary
-
-The session selector is a development identity shim, not authentication. All data
-is scoped by a validated user id, mutations call `ensureUser()`, and audit events
-are redacted before storage. No credentials, cookies or OTPs are accepted.
+`ErpConnector` still composes all university data providers. Milestone 3 adds no
+live capabilities. The JECRC adapter reports all `supports*` flags false, and
+`JECRC_INTEGRATION_READINESS` documents the authorization preconditions.
 
 ## Trade-offs
 
 | Decision | Why | Cost |
 | --- | --- | --- |
-| JSON fallback store | No local PostgreSQL daemon; app remains runnable | Single-process, no production use |
-| Dev identity shim | Enables isolation testing without inventing auth | Must be replaced before real data |
-| PDF-only processing | Explicit milestone requirement | Other document types rejected |
-| Lossy image recompression | Simple provider with no native binaries | Some color spaces untouched |
-| Server-evaluated reminder fallback | Works without Redis | Not durable across restarts |
+| Pure-JS Argon2id | Avoids native binaries blocked on some hosts | Slower than native argon2 |
+| Temporary local staging for PDFs | Keeps processor provider-independent | Requires ephemeral disk on web/worker |
+| Service-role Supabase key server-side | Signed URLs without client secrets | Key must never reach client bundles |
+| Fail-closed Redis limiter | Safety if Redis is down in production | Requests rejected until Redis recovers |

@@ -1,4 +1,5 @@
 "use client";
+import { apiFetch } from "@/lib/client/api";
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -33,7 +34,7 @@ export function NoticeManager({ notices }: { notices: Notice[] }) {
     form.append("isPinned", String(fields.isPinned));
     if (attachment) form.append("attachment", attachment);
     try {
-      const response = await fetch("/api/notices", { method: "POST", body: form });
+      const response = await apiFetch("/api/notices", { method: "POST", body: form });
       const data: { error?: string } = await response.json();
       if (!response.ok) throw new Error(data.error ?? "Could not create notice");
       setStatus({ type: "success", message: "Notice saved (PDF attachment accepted only)." });
@@ -48,7 +49,7 @@ export function NoticeManager({ notices }: { notices: Notice[] }) {
   }
 
   async function toggle(notice: Notice, patch: Record<string, boolean>) {
-    const response = await fetch("/api/notices", {
+    const response = await apiFetch("/api/notices", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: notice.id, ...patch }),

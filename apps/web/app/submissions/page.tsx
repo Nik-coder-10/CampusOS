@@ -2,12 +2,12 @@ import { SubmissionWorkflow } from "@/components/forms/submission-workflow";
 import { PageHeader } from "@/components/page-header";
 import { getUserData } from "@/lib/data/views";
 import { getDataStore } from "@campusos/database";
-import { getRequestUserId } from "@/lib/auth/session";
+import { requirePageUser } from "@/lib/auth/session";
 
 export const dynamic = "force-dynamic";
 
 export default async function SubmissionsPage() {
-  const userId = await getRequestUserId();
+  const userId = (await requirePageUser()).id;
   const [userData, preparations] = await Promise.all([
     getUserData(),
     getDataStore().listSubmissions(userId),

@@ -1,4 +1,5 @@
 "use client";
+import { apiFetch } from "@/lib/client/api";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -26,7 +27,7 @@ export function DocumentManager({ documents }: { documents: DocumentAsset[] }) {
     form.append("file", file);
     form.append("compress", String(compress));
     try {
-      const response = await fetch("/api/documents", { method: "POST", body: form });
+      const response = await apiFetch("/api/documents", { method: "POST", body: form });
       const data: { error?: string; processing?: { ok: boolean; reason?: string; reductionPercent?: number; imagesOptimized?: number } } = await response.json();
       if (!response.ok) throw new Error(data.error ?? "Upload failed");
       if (data.processing?.ok) {
@@ -42,6 +43,35 @@ export function DocumentManager({ documents }: { documents: DocumentAsset[] }) {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function preview(documentId: string, optimized: boolean) {
+    const response = await apiFetch(
+      `/api/documents/url?id=${encodeURIComponent(documentId)}${optimized ? "&variant=optimized" : ""}`,
+    );
+    const data: { url?: string; error?: string } = await response.json();
+    if (response.ok && data.url) window.open(data.url, "_blank", "noopener,noreferrer");
+    else setStatus({ type: "error", message: data.error ?? "Preview unavailable" });
+  }
+
+  async function retry(documentId: string) {
+    setBusy(true);
+    const response = await apiFetch("/api/documents/process", {
+      method: "POST",
+      body: JSON.stringify({ id: documentId }),
+    });
+    if (response.ok) setStatus({ type: "success", message: "Optimization retried from the stored original." });
+    else setStatus({ type: "error", message: "Optimization retry failed" });
+    setBusy(false);
+    router.refresh();
+  }
+
+  async function remove(documentId: string) {
+    const response = await apiFetch(`/api/documents?id=${encodeURIComponent(documentId)}`, {
+      method: "DELETE",
+    });
+    if (response.ok) setStatus({ type: "success", message: "Document and both stored objects deleted." });
+    router.refresh();
   }
 
   return (
@@ -80,8 +110,11 @@ export function DocumentManager({ documents }: { documents: DocumentAsset[] }) {
                     <p className="truncate text-sm font-medium">{document.originalName}</p>
                     <p className="mt-0.5 text-[11px] text-muted-foreground">Original {mb(document.originalBytes)} · Optimized {mb(document.optimizedBytes)}</p>
                   </div>
-                  <div className="flex shrink-0 gap-2">
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
                     <Badge variant={document.state === "failed" ? "danger" : document.state === "processed" ? "success" : "default"} className="capitalize">{document.state}</Badge>
+                    <Button size="sm" variant="outline" onClick={() => preview(document.id, Boolean(document.optimizedPath))}>Preview</Button>
+                    {document.state === "failed" ? <Button size="sm" variant="outline" onClick={() => retry(document.id)} disabled={busy}>Retry</Button> : null}
+                    <Button size="sm" variant="ghost" onClick={() => remove(document.id)}>Delete</Button>
                   </div>
                 </li>
               ))}
@@ -90,7 +123,7 @@ export function DocumentManager({ documents }: { documents: DocumentAsset[] }) {
         </CardContent>
       </Card>
       <p className="text-[11px] text-muted-foreground">
-        Storage is private by default (<code className="font-mono">CAMPUSOS_STORAGE_DIR</code>). No public URLs are generated.
+        Storage is private: Supabase bucket in production, local dev folder otherwise. Previews use 60-second signed URLs only.
       </p>
     </div>
   );

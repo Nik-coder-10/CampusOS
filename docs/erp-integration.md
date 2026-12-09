@@ -106,3 +106,45 @@ as a working integration.
 Until all six are satisfied, live mode stays disabled and all live capability
 flags stay false. Student-owned data entered in CampusOS is explicitly labelled
 and is never upgraded to "verified ERP" status automatically.
+
+## Milestone 3 — exact requirements before enabling live ERP integration
+
+No new request was made to the ERP. The following are the **minimum** items that
+must exist before any live capability flag is changed.
+
+### Official API access
+
+- A signed agreement naming JECRC University and Mastersoft as authorizing a specific CampusOS integration.
+- A documented API base URL, version, endpoint list, response schemas, error codes and published rate limits.
+- A sandbox with representative (non-production) student data for end-to-end testing.
+- A named data-processing agreement covering storage, retention and deletion of any records synced into CampusOS.
+
+### Student data permissions
+
+- Per-student, explicit, revocable consent that names each data category (attendance, notices, assignments, timetable, exams).
+- Least-privilege access: a student may read only their own records; any service credential must be scoped to the agreed fields.
+- A documented retention period and deletion/export path. CampusOS must never treat a screenshot, CSV or scraped page as verified ERP data.
+
+### Assignment submission permissions
+
+- Written confirmation that an approved submission endpoint exists and that CampusOS may use it.
+- Published upload constraints: maximum size, allowed MIME types, content scanning, retry semantics and acknowledgement format.
+- A mandatory human confirmation step showing the exact file and deadline before submission.
+- A verifiable ERP receipt returned by the official API. A local upload, compression result or database row is never a submission receipt.
+
+### Authentication integration
+
+- Institution-controlled SSO (SAML/OIDC/OAuth) used by the student; CampusOS never asks for, transmits or stores ERP passwords, CAPTCHA answers or OTPs.
+- No automation of WebForms postbacks, CAPTCHA, virtual keyboard or OTP challenges.
+- Session mapping from the institution identity to a CampusOS user via an opaque subject identifier only.
+
+### API credentials and rotation
+
+- Credentials issued by the university/Mastersoft, stored in a managed secret store; only a key reference (`ERP_CLIENT_SECRET_REF`) belongs in configuration.
+- Documented rotation schedule (e.g. 90 days), emergency revocation path, and audit trail for every use.
+- Separate sandbox and production credentials; no credential reuse across environments.
+- Encryption in transit and at rest, with access logs that never contain secrets, cookies or tokens.
+
+Until every item is satisfied, `ERP_CONNECTOR_MODE=live` remains blocked and
+all `supports*` capability flags remain `false`. Web Push and email notifications
+in milestone 3 refer only to user-owned CampusOS data, never to ERP records.

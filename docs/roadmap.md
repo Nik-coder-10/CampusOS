@@ -4,37 +4,33 @@ Status is explicit: nothing is marked "done" unless it exists in code.
 
 ## Milestone 1 — foundation (complete)
 
-- [x] Environment inspection, npm workspaces, Next.js/TypeScript/Tailwind/shadcn-style UI
-- [x] Prisma/PostgreSQL schema, adapter interfaces, JECRC demo connector
-- [x] Dashboard with eight labelled demo-data sections and placeholder pages
-- [x] Validation, in-memory rate limiting, audit redaction, documentation, 12 tests
+- [x] Workspace, Next.js, TypeScript, Tailwind, demo dashboard and ERP interfaces
 
-## Milestone 2 — integration readiness & academic automation (complete)
+## Milestone 2 — academic automation (complete)
 
-- [x] Attendance manual entry, CSV import, history, 75/80/85% projections, shortage detection
-- [x] Assignment CRUD, six states, filters, dashboard deadlines
-- [x] Notice CRUD with categories, bookmarks, read state and validated PDF attachments
-- [x] Timetable editor with instructor/classroom and calendar/weekly views; exam dates
-- [x] Provider-independent PDF engine: PDF-only validation, limits, safe storage, preserved original, separate optimized copy, corruption handling
-- [x] Submission preparation flow with explicit student-entered ERP confirmation
-- [x] Reminder engine: 7d/3d/24h/1h, Asia/Kolkata, preferences, dedupe, rescheduling, BullMQ worker, in-app notifications and delivery records
-- [x] Expanded Prisma schema, initial migration, Prisma + JSON stores, user isolation, audit events
-- [x] Explicit live capability flags and future integration contracts; JECRC reports all false
-- [x] New pages/forms with loading, empty, error and success states; 37 tests passing
+- [x] Attendance/CSV, assignments, notices, timetable, PDF engine, preparation flow, reminders, worker, 37 tests
 
-## Blocked on university authorization (not implemented)
+## Milestone 3 — production hardening
 
-- [ ] Written JECRC/Mastersoft integration agreement and documented API/sandbox
-- [ ] Institution-approved SSO/consent flow replacing the dev identity shim
-- [ ] Authorized live connector behind `ErpConnector` (read-only first)
-- [ ] Authorized ERP submission, only after upload constraints and review are published
-- [ ] Supabase private storage provider and KMS-backed connection metadata
-- [ ] Redis-backed distributed rate limiting and durable audit persistence
-- [ ] Prisma 7 migration (driver adapters + new generator) to clear CLI-only advisories
+- [x] Argon2id registration/login, email verification, password reset, session hashing/expiry/revocation, CSRF
+- [x] Server-side authorization on protected pages/routes; dev identity shim removed
+- [x] Expanded Prisma schema, regenerated initial migration, production guards against JSON fallback
+- [x] Supabase private storage provider, signed URLs, ownership checks, secure deletion, failure recovery
+- [x] Redis-backed distributed rate limiting; BullMQ retries, dead-letter queue, monitoring
+- [x] Web Push with VAPID, service worker, subscription management, delivery records
+- [x] Security tests: access control, IDOR, CSRF, tokens, upload/ownership, rate limiting, redaction
 
-## Future milestones
+## Blocked on university authorization
 
-- [ ] Web Push provider behind the notification abstraction
-- [ ] Document compression alternatives (qpdf/Ghostscript provider) behind `DocumentProcessor`
-- [ ] Academic performance trends and exam countdown
-- [ ] Full privacy/retention and deletion workflows
+- [ ] Official JECRC/Mastersoft API and sandbox
+- [ ] Institution-approved SSO/consent flow
+- [ ] Authorized live connector and any submission endpoint
+
+## Remaining production checklist
+
+- [ ] Apply and verify migrations against the target PostgreSQL instance
+- [ ] Provision Redis and verify queue/dead-letter behaviour in staging
+- [ ] Provision Supabase private bucket and test signed URLs/deletion with real credentials
+- [ ] Configure Resend and VAPID credentials, then verify email/push delivery
+- [ ] Configure distributed rate limiting with production Redis
+- [ ] External penetration test and privacy review

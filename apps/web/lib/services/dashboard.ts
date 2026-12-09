@@ -1,6 +1,6 @@
 import { getDataStore } from "@campusos/database";
 import { getErpConnector } from "@campusos/erp-connectors";
-import { getRequestUserId } from "@/lib/auth/session";
+import { requireUserId } from "@/lib/auth/session";
 import {
   MS_PER_DAY,
   overallAttendance,
@@ -38,7 +38,7 @@ export interface DashboardViewModel {
 export async function getDashboardViewModel(now: Date = new Date()): Promise<DashboardViewModel> {
   const connector = getErpConnector();
   const store = getDataStore();
-  const userId = await getRequestUserId();
+  const userId = await requireUserId();
   const weekAhead = new Date(now.getTime() + 7 * MS_PER_DAY);
   const termAhead = new Date(now.getTime() + 60 * MS_PER_DAY);
 

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { NextResponse } from "next/server";
 import { getDataStore } from "@campusos/database";
-import { getWriteUserId } from "@/lib/auth/session";
+import { requireCsrf, requireUserId } from "@/lib/auth/session";
 import { badRequest, notFound, serverError } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +18,7 @@ const schema = z.object({
 
 export async function GET() {
   try {
-    const userId = await getWriteUserId();
+    const userId = await requireUserId();
     return NextResponse.json({ events: await getDataStore().listTimetable(userId) });
   } catch (error) {
     return serverError(error);
@@ -32,7 +32,8 @@ export async function POST(request: Request) {
     return badRequest("End time must be after start time");
   }
   try {
-    const userId = await getWriteUserId();
+    await requireCsrf(request);
+    const userId = await requireUserId();
     const event = await getDataStore().createTimetable(userId, { ...parsed.data, source: "manual" });
     await getDataStore().appendAudit(userId, "TIMETABLE_CREATE", { eventId: event.id });
     return NextResponse.json({ event }, { status: 201 });
@@ -48,7 +49,8 @@ export async function PATCH(request: Request) {
   const parsed = schema.partial().safeParse(body);
   if (!parsed.success) return badRequest("Invalid update", parsed.error.issues);
   try {
-    const userId = await getWriteUserId();
+    await requireCsrf(request);
+    const userId = await requireUserId();
     const event = await getDataStore().updateTimetable(userId, id, parsed.data);
     if (!event) return notFound();
     await getDataStore().appendAudit(userId, "TIMETABLE_UPDATE", { eventId: id });
@@ -62,7 +64,8 @@ export async function DELETE(request: Request) {
   const id = new URL(request.url).searchParams.get("id");
   if (!id) return badRequest("Missing id");
   try {
-    const userId = await getWriteUserId();
+    await requireCsrf(request);
+    const userId = await requireUserId();
     return NextResponse.json({ removed: await getDataStore().deleteTimetable(userId, id) });
   } catch (error) {
     return serverError(error);

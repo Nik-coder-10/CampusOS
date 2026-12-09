@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { getDataStore } from "@campusos/database";
 import { sortAssignmentsByDeadline } from "@campusos/shared-types";
 import { scheduleRemindersForUser } from "@campusos/worker/reminders";
-import { getWriteUserId } from "@/lib/auth/session";
+import { requireCsrf, requireUserId } from "@/lib/auth/session";
 import { badRequest, notFound, serverError } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
@@ -23,7 +23,7 @@ const createSchema = z.object({
 
 export async function GET(request: Request) {
   try {
-    const userId = await getWriteUserId();
+    const userId = await requireUserId();
     const statusParam = new URL(request.url).searchParams.get("status");
     const status = statusSchema.safeParse(statusParam);
     const assignments = await getDataStore().listAssignments(userId);
@@ -40,7 +40,8 @@ export async function POST(request: Request) {
   const parsed = createSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return badRequest("Invalid assignment", parsed.error.issues);
   try {
-    const userId = await getWriteUserId();
+    await requireCsrf(request);
+    const userId = await requireUserId();
     const assignment = await getDataStore().createAssignment(userId, {
       ...parsed.data,
       source: "manual",
@@ -60,7 +61,8 @@ export async function PATCH(request: Request) {
   const parsed = createSchema.partial().safeParse(body);
   if (!parsed.success) return badRequest("Invalid assignment update", parsed.error.issues);
   try {
-    const userId = await getWriteUserId();
+    await requireCsrf(request);
+    const userId = await requireUserId();
     const assignment = await getDataStore().updateAssignment(userId, id, parsed.data);
     if (!assignment) return notFound();
     await scheduleRemindersForUser(getDataStore(), userId);
@@ -75,7 +77,8 @@ export async function DELETE(request: Request) {
   const id = new URL(request.url).searchParams.get("id");
   if (!id) return badRequest("Missing id");
   try {
-    const userId = await getWriteUserId();
+    await requireCsrf(request);
+    const userId = await requireUserId();
     const removed = await getDataStore().deleteAssignment(userId, id);
     if (!removed) return notFound();
     await scheduleRemindersForUser(getDataStore(), userId);

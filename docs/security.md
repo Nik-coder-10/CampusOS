@@ -1,61 +1,52 @@
 # Security
 
-Security is part of the foundation, even though milestone 1 has no live ERP
-connection.
+Milestone 3 replaces the development identity shim and removes silent production
+fallbacks. This document records the controls, the tests and the findings.
 
-## Implemented
+## Implemented controls
 
-- **No credential capture.** The UI never asks for ERP usernames, passwords, CAPTCHA answers or OTPs. `ErpCredentials` exists only as a transport contract and is not wired to any UI; authentication methods throw `NotImplementedError`.
-- **No secret values in bundles or logs.** Server-only connector registry; `.env.example` uses placeholders; Settings page reports only whether variables are *present*.
-- **Audit redaction.** `createAuditEvent` recursively replaces values under sensitive keys (`password`, `token`, `secret`, `cookie`, `otp`, `captcha`, `credential`, …) with `[REDACTED]` before logging.
-- **Input validation.** Zod schemas validate all API payloads; file-name, MIME-type and size allowlists are centralized in `packages/shared-types` and unit-tested.
-- **Rate limiting.** `/api/files/validate` uses a fixed-window limiter (10 requests/minute per client key). It is explicitly documented as development-only.
-- **Server-side authorization boundary.** All data access goes through server components/services; no client-side direct ERP access exists.
-- **RBAC-ready schema.** `User.role` (`STUDENT`/`ADMIN`) and per-user records are modeled in Prisma.
-- **Encrypted connection metadata schema.** `ConnectionMetadata` stores only AES-256-GCM ciphertext, IV, auth tag and a KMS/secret-manager reference.
-- **Private-by-design storage.** `SUPABASE_BUCKET` is named `assignment-submissions-private`; no bucket is created or written to in milestone 1.
-- **Error handling.** Dedicated loading/error/empty states; the error boundary logs only `error.message`, never full error objects.
+- **Authentication:** Argon2id password hashing (pure JS, 19 MiB memory, t=2, p=1); registration, email verification (24h token), password reset (1h token), 12-character minimum password, lockout after 5 failed logins for 15 minutes.
+- **Sessions:** random opaque token in an `HttpOnly`, `SameSite=Lax`, `Secure`-in-production cookie; only SHA-256 hashes stored; 12-hour expiry; explicit revocation and logout-all; new token on every login (session fixation resistant).
+- **Authorization:** `requireUserId()` on every protected API route; `requirePageUser()` redirects unauthenticated/unverified users. User ids are derived from the session, never from request parameters.
+- **CSRF:** double-submit token bound to the session id; required on every mutation route; HMAC-verified server-side.
+- **Rate limiting:** Redis-backed fixed-window limiter when `REDIS_URL` is set; fail-closed in production if Redis is unavailable; in-memory fallback only in development.
+- **Storage:** private Supabase bucket with user-prefixed object paths, ownership verification before read/delete, 60-second signed URLs, upload limits, PDF signature checks, path-traversal rejection and processing-failure recovery from the stored original.
+- **Web Push:** VAPID-based, subscription revocation, expired-subscription cleanup on 404/410, delivery status records per subscription.
+- **Audit:** redacted audit events for registration, login failures, verification, resets, uploads, processing, submissions and reminder scheduling.
+- **ERP:** no live login, CAPTCHA handling, scraping or automated submission. Capability flags remain false.
 
-## Deferred (must be done before live mode)
+## Security tests performed
 
-- Real authentication, session rotation, CSRF protection and server-side authorization checks on every data access.
-- Redis-backed distributed rate limiting.
-- Content verification by magic bytes, malware scanning and private signed upload URLs.
-- Database-backed audit log persistence and retention policy.
-- KMS envelope encryption for connection metadata and secret-manager integration.
-- Consent records, data export/deletion flows and a privacy review.
+| Area | Test |
+| --- | --- |
+| Password hashing | Hash/verify, unique salts, tampered and malformed PHC strings |
+| Tokens/CSRF | Deterministic token hashing, HMAC binding to session id, mismatch rejection |
+| Registration/reset | Validation rejects weak passwords and short tokens; single-use tokens |
+| Session lifecycle | Issue, lookup by hash, revoke, revoke-all, lockout counters |
+| Access control/IDOR | Cross-user reads, updates and deletes return null/false (`store.test.ts`, `auth-store.test.ts`) |
+| Storage ownership | Cross-user object paths rejected; corrupted PDFs handled; path traversal rejected |
+| Rate limiting | Limit enforced, window reset verified |
+| Sensitive leakage | Redaction tests confirm passwords/tokens never appear in audit metadata |
+| Worker | Dedupe keys, deadline-change rescheduling, queue monitoring helpers |
+| ERP | All live capability flags false; live mode blocked |
 
-## Milestone 2 additions
+## Findings and remediations
 
-- **Source labelling:** every record carries `demo`, `manual`, `imported` or `erp-live`; the UI renders a distinct badge for each. Imported/manual data is never promoted to verified ERP status.
-- **User scoping:** every `DataStore` method requires `userId` and filters on it. Tests verify cross-user reads, updates and deletes are denied.
-- **Development identity shim:** `/api/session` only selects a demo user via an HttpOnly cookie. It is explicitly `isRealAuthentication: false` and must be replaced with institution-approved SSO before real data is stored.
-- **PDF controls:** extension, MIME and `%PDF` signature must agree; size limits are configurable; names are sanitized; paths are resolved inside a private root; originals are never overwritten; optimized copies are separate.
-- **Submission safety:** a preparation reaching `ready` is *not* a submission. Only a student-entered confirmation plus timestamp can reach `confirmed`, and the UI states that CampusOS did not submit to the ERP.
-- **Reminder integrity:** unique dedupe keys prevent duplicates; a changed deadline cancels old keys and creates new ones; delivery records and in-app notifications are written server-side.
-- **Audit:** attendance imports, uploads, processing, assignment/notice/timetable mutations, submission preparation/confirmation and reminder scheduling emit redacted audit events.
+| Finding | Status |
+| --- | --- |
+| Dev identity shim allowed arbitrary user selection | Removed; real sessions now required |
+| JSON store silently used without DATABASE_URL | Production now throws; dev fallback must be explicit if desired |
+| In-memory rate limit shared across processes | Redis limiter added; fail-closed in production |
+| Local file storage had no signed URLs or ownership checks | Supabase provider with ownership checks and 60s signed URLs added |
+| CSRF absent on mutations | Tokens required and verified on all mutation routes |
+| Web Push was interface-only | VAPID sender, service worker, subscription management and delivery records added |
 
-## Still deferred before production
+## Open items (production readiness not yet claimed)
 
-- Real authentication, authorization policy enforcement and CSRF protection.
-- Redis-backed distributed rate limiting (the current limiter is in-memory).
-- KMS envelope encryption for connection metadata and secret-manager integration.
-- Malware scanning / magic-byte verification for notice attachments beyond PDF signature checks.
-- Web Push delivery (interface only today) and durable notification preferences across devices.
-- Database-backed audit retention policy and privacy review.
+- PostgreSQL 16 migrations and multi-user isolation were exercised locally against a real database; Redis 5 rate limiting and BullMQ queue/scheduler creation were verified. Supabase signed URLs and deletion were exercised only with the local development provider (no real bucket credentials).
+- Resend/VAPID delivery has not been sent to a real inbox or browser.
+- `npm audit` still reports four high-severity advisories in Prisma 6 CLI-only dependencies (`deepmerge-ts`, `effect`); they are not in the running app.
+- A full external penetration test and privacy review are still required.
+- Web Push subscriptions are tied to one browser; multi-device management is not implemented.
 
-## Dependency audit status
-
-At milestone 1, `npm audit` reports four high-severity advisories in
-`deepmerge-ts` / `effect`, transitive dependencies of the Prisma 6 CLI only.
-They affect local schema tooling, not the deployed application. Prisma 7
-(their fixed line) requires driver adapters and a different generator setup, so
-the migration is tracked in the roadmap rather than mixed into the foundation.
-The Next.js 16 upgrade removed the earlier PostCSS advisories.
-
-## What is deliberately absent
-
-No CAPTCHA solver, no OTP interception, no cookie replay, no browser automation
-of the ERP, no reverse-engineered private API, and no automated submission. See
-[`erp-integration.md`](erp-integration.md) for the reasoning and the
-authorization preconditions.
+No claim of production readiness is made until the open items are closed with real infrastructure.

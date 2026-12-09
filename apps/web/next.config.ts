@@ -8,6 +8,7 @@ const nextConfig: NextConfig = {
     "@campusos/shared-types",
     "@campusos/erp-connectors",
     "@campusos/database",
+    "@campusos/push",
     "@campusos/worker",
   ],
   agentRules: false,

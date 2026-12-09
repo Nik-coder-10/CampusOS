@@ -1,26 +1,21 @@
-import path from "node:path";
 import { z } from "zod";
 import { NextResponse } from "next/server";
 import { getDataStore } from "@campusos/database";
-import { createDocumentProcessor } from "@campusos/document-processing";
+import { ensureOptimized } from "@/lib/documents/processing";
 import {
   assertTransition,
   canTransition,
   erpConfirmationSchema,
   type SubmissionState,
 } from "@campusos/shared-types";
-import { getWriteUserId } from "@/lib/auth/session";
+import { requireCsrf, requireUserId } from "@/lib/auth/session";
 import { badRequest, notFound, serverError } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
 
-function storageRoot(): string {
-  return process.env.CAMPUSOS_STORAGE_DIR ?? path.join(process.cwd(), ".local-storage");
-}
-
 export async function GET() {
   try {
-    const userId = await getWriteUserId();
+    const userId = await requireUserId();
     const [preparations, assignments, documents] = await Promise.all([
       getDataStore().listSubmissions(userId),
       getDataStore().listAssignments(userId),
@@ -44,7 +39,8 @@ export async function POST(request: Request) {
   );
   if (!parsed.success) return badRequest("Assignment and document are required");
   try {
-    const userId = await getWriteUserId();
+    await requireCsrf(request);
+    const userId = await requireUserId();
     const assignment = (await getDataStore().listAssignments(userId)).find(
       (item) => item.id === parsed.data.assignmentId,
     );
@@ -75,7 +71,8 @@ export async function PATCH(request: Request) {
   if (!id || !action) return badRequest("id and action are required");
 
   try {
-    const userId = await getWriteUserId();
+    await requireCsrf(request);
+    const userId = await requireUserId();
     const preparation = await getDataStore().getSubmission(userId, id);
     if (!preparation) return notFound();
     const assignment = (await getDataStore().listAssignments(userId)).find(
@@ -103,14 +100,8 @@ export async function PATCH(request: Request) {
     if (action === "compress") {
       if (!canTransition(preparation.state, "compressed")) return badRequest("Invalid state transition");
       if (!document.optimizedPath) {
-        const processor = createDocumentProcessor(storageRoot());
-        const result = await processor.process({ relativePath: document.originalPath });
+        const result = await ensureOptimized(userId, document);
         if (!result.ok) return badRequest(result.reason);
-        await getDataStore().updateDocument(userId, document.id, {
-          state: "processed",
-          optimizedPath: `${path.posix.dirname(document.originalPath)}/${path.posix.basename(document.originalPath, ".pdf")}.optimized.pdf`,
-          optimizedBytes: result.optimizedBytes,
-        });
       }
       const updated = await getDataStore().updateSubmission(userId, id, { state: "compressed" });
       return NextResponse.json({ preparation: updated });

@@ -1,3 +1,4 @@
+import { PushSubscriptionCard } from "@/components/forms/push-subscription";
 import { ReminderPreferencesForm } from "@/components/forms/reminder-preferences";
 import { PageHeader } from "@/components/page-header";
 import { getUserData } from "@/lib/data/views";
@@ -12,6 +13,7 @@ export default async function NotificationsPage() {
         title="Reminders & alerts"
         description="Deadline reminders at 7 days, 3 days, 24 hours and 1 hour, scheduled server-side in Asia/Kolkata."
       />
+      <PushSubscriptionCard />
       <ReminderPreferencesForm
         preferences={preferences}
         reminders={reminders}

@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@campusos/shared-types": "0.1.0",
+    "@supabase/supabase-js": "2.120.0",
     "jpeg-js": "0.4.4",
     "pdf-lib": "1.17.1"
   }

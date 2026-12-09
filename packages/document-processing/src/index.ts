@@ -5,6 +5,7 @@ import type { DocumentProcessor } from "./types.ts";
 export * from "./types.ts";
 export * from "./pdf-validation.ts";
 export * from "./file-store.ts";
+export * from "./storage.ts";
 export { PdfLibDocumentProcessor } from "./providers/pdf-lib-provider.ts";
 
 export function createDocumentProcessor(

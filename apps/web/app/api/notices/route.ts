@@ -2,8 +2,9 @@ import path from "node:path";
 import { z } from "zod";
 import { NextResponse } from "next/server";
 import { getDataStore } from "@campusos/database";
+import { sendPushToUser } from "@campusos/push";
 import { storeUpload, validatePdfUpload } from "@campusos/document-processing";
-import { getWriteUserId } from "@/lib/auth/session";
+import { requireCsrf, requireUserId } from "@/lib/auth/session";
 import { badRequest, notFound, serverError } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
@@ -37,7 +38,7 @@ async function saveAttachment(userId: string, file: File) {
 
 export async function GET(request: Request) {
   try {
-    const userId = await getWriteUserId();
+    const userId = await requireUserId();
     const category = categorySchema.safeParse(new URL(request.url).searchParams.get("category"));
     const notices = await getDataStore().listNotices(userId);
     return NextResponse.json({
@@ -50,7 +51,8 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const userId = await getWriteUserId();
+    await requireCsrf(request);
+    const userId = await requireUserId();
     const contentType = request.headers.get("content-type") ?? "";
     let raw: Record<string, unknown>;
     let attachment: { attachmentPath: string; attachmentName: string } | null = null;
@@ -79,6 +81,15 @@ export async function POST(request: Request) {
       attachmentName: attachment?.attachmentName ?? null,
     });
     await getDataStore().appendAudit(userId, "NOTICE_CREATE", { noticeId: notice.id });
+    try {
+      await sendPushToUser(
+        userId,
+        { title: "New notice", body: notice.title, url: "/notices" },
+        { noticeId: notice.id },
+      );
+    } catch {
+      // Push is optional; notice creation already succeeded.
+    }
     return NextResponse.json({ notice }, { status: 201 });
   } catch (error) {
     if (error instanceof Error && /PDF|signature|MIME|size|Unsafe/.test(error.message)) {
@@ -100,7 +111,8 @@ export async function PATCH(request: Request) {
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) return badRequest("Invalid notice update");
   try {
-    const userId = await getWriteUserId();
+    await requireCsrf(request);
+    const userId = await requireUserId();
     const notice = await getDataStore().updateNotice(userId, id, parsed.data);
     if (!notice) return notFound();
     await getDataStore().appendAudit(userId, "NOTICE_UPDATE", { noticeId: id });
@@ -114,7 +126,8 @@ export async function DELETE(request: Request) {
   const id = new URL(request.url).searchParams.get("id");
   if (!id) return badRequest("Missing id");
   try {
-    const userId = await getWriteUserId();
+    await requireCsrf(request);
+    const userId = await requireUserId();
     const removed = await getDataStore().deleteNotice(userId, id);
     return NextResponse.json({ removed });
   } catch (error) {

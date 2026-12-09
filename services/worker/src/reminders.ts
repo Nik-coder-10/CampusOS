@@ -1,4 +1,5 @@
 import type { DataStore } from "@campusos/database";
+import { sendPushToUser } from "@campusos/push";
 import {
   buildReminderPlan,
   formatInTimeZone,
@@ -68,6 +69,21 @@ export async function dispatchDueReminders(
         channel: "in-app",
         status: "sent",
       });
+    }
+
+    // Web Push is optional; unconfigured VAPID keys must not stop in-app alerts.
+    try {
+      await sendPushToUser(
+        reminder.userId,
+        {
+          title: `Deadline reminder: ${assignment.title}`,
+          body: `Due ${formatInTimeZone(assignment.dueAt, preferences.timeZone)} (Asia/Kolkata). Submit manually through the official ERP.`,
+          url: "/assignments",
+        },
+        { reminderId: reminder.id },
+      );
+    } catch {
+      // Push disabled or unavailable — in-app delivery already succeeded.
     }
 
     await store.markReminderSent(reminder.userId, reminder.id);

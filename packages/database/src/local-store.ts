@@ -19,7 +19,12 @@ import {
 } from "@campusos/shared-types";
 import type {
   AssignmentPatch,
+  AuthTokenRecord,
+  AuthUser,
   DataStore,
+  PushDeliveryRecord,
+  PushSubscriptionRecord,
+  SessionRecord,
   DocumentPatch,
   NewAssignment,
   NewDocumentAsset,
@@ -35,6 +40,12 @@ import type {
 } from "./store-types.ts";
 
 interface UserBucket {
+  authUser: AuthUser | null;
+  sessions: SessionRecord[];
+  emailTokens: AuthTokenRecord[];
+  resetTokens: AuthTokenRecord[];
+  pushSubscriptions: PushSubscriptionRecord[];
+  pushDeliveries: PushDeliveryRecord[];
   attendance: AttendanceRecord[];
   imports: AttendanceImport[];
   assignments: Assignment[];
@@ -77,6 +88,12 @@ export function defaultPreference(userId: string): ReminderPreference {
 
 function emptyBucket(): UserBucket {
   return {
+    authUser: null,
+    sessions: [],
+    emailTokens: [],
+    resetTokens: [],
+    pushSubscriptions: [],
+    pushDeliveries: [],
     attendance: [],
     imports: [],
     assignments: [],
@@ -159,8 +176,263 @@ export class LocalJsonStore implements DataStore {
     return clone(result);
   }
 
-  async ensureUser(): Promise<void> {
-    await this.mutate("__bootstrap__", () => undefined);
+  async createUser(input: { email: string; name: string; passwordHash: string }): Promise<AuthUser> {
+    const id = newId("usr");
+    return this.mutate(id, (bucket) => {
+      const user: AuthUser = {
+        id,
+        email: input.email,
+        name: input.name,
+        passwordHash: input.passwordHash,
+        emailVerifiedAt: null,
+        role: "STUDENT",
+        failedLoginAttempts: 0,
+        lockedUntil: null,
+        createdAt: nowIso(),
+      };
+      bucket.authUser = user;
+      return user;
+    });
+  }
+
+  async getUserByEmail(email: string): Promise<AuthUser | null> {
+    const state = await this.load();
+    const found = Object.values(state.users).find((bucket) => bucket.authUser?.email === email);
+    return clone(found?.authUser ?? null);
+  }
+
+  async getUserById(id: string): Promise<AuthUser | null> {
+    const state = await this.load();
+    const found = Object.values(state.users).find((bucket) => bucket.authUser?.id === id);
+    return clone(found?.authUser ?? null);
+  }
+
+  async markEmailVerified(userId: string, at: string): Promise<void> {
+    await this.mutate(userId, (bucket) => {
+      if (bucket.authUser) bucket.authUser.emailVerifiedAt = at;
+    });
+  }
+
+  async setPasswordHash(userId: string, passwordHash: string): Promise<void> {
+    await this.mutate(userId, (bucket) => {
+      if (bucket.authUser) {
+        bucket.authUser.passwordHash = passwordHash;
+        bucket.authUser.failedLoginAttempts = 0;
+        bucket.authUser.lockedUntil = null;
+      }
+    });
+  }
+
+  async recordFailedLogin(userId: string, at: string, lockedUntil: string | null): Promise<void> {
+    await this.mutate(userId, (bucket) => {
+      if (!bucket.authUser) return;
+      bucket.authUser.failedLoginAttempts += 1;
+      bucket.authUser.lockedUntil = lockedUntil;
+      void at;
+    });
+  }
+
+  async clearLoginFailures(userId: string): Promise<void> {
+    await this.mutate(userId, (bucket) => {
+      if (bucket.authUser) {
+        bucket.authUser.failedLoginAttempts = 0;
+        bucket.authUser.lockedUntil = null;
+      }
+    });
+  }
+
+  async createSession(input: {
+    userId: string;
+    tokenHash: string;
+    expiresAt: string;
+    ipHash?: string | null;
+    userAgent?: string | null;
+  }): Promise<SessionRecord> {
+    return this.mutate(input.userId, (bucket) => {
+      const session: SessionRecord = {
+        id: newId("ses"),
+        userId: input.userId,
+        tokenHash: input.tokenHash,
+        expiresAt: input.expiresAt,
+        revokedAt: null,
+        createdAt: nowIso(),
+        lastUsedAt: nowIso(),
+        ipHash: input.ipHash ?? null,
+        userAgent: input.userAgent ?? null,
+      };
+      bucket.sessions.push(session);
+      return session;
+    });
+  }
+
+  async getSessionByTokenHash(tokenHash: string): Promise<SessionRecord | null> {
+    const state = await this.load();
+    const found = Object.values(state.users)
+      .flatMap((bucket) => bucket.sessions)
+      .find((session) => session.tokenHash === tokenHash);
+    return clone(found ?? null);
+  }
+
+  async touchSession(id: string, at: string): Promise<void> {
+    const state = await this.load();
+    for (const bucket of Object.values(state.users)) {
+      const session = bucket.sessions.find((item) => item.id === id);
+      if (session) {
+        session.lastUsedAt = at;
+        await this.save(state);
+        return;
+      }
+    }
+  }
+
+  async revokeSession(id: string, at: string): Promise<void> {
+    const state = await this.load();
+    for (const bucket of Object.values(state.users)) {
+      const session = bucket.sessions.find((item) => item.id === id);
+      if (session) {
+        session.revokedAt = at;
+        await this.save(state);
+        return;
+      }
+    }
+  }
+
+  async revokeAllSessions(userId: string, at: string): Promise<void> {
+    await this.mutate(userId, (bucket) => {
+      for (const session of bucket.sessions) {
+        if (!session.revokedAt) session.revokedAt = at;
+      }
+    });
+  }
+
+  private createToken(
+    userId: string,
+    kind: "email" | "reset",
+    input: { userId: string; tokenHash: string; expiresAt: string },
+  ): Promise<AuthTokenRecord> {
+    return this.mutate(userId, (bucket) => {
+      const token: AuthTokenRecord = {
+        id: newId(kind),
+        userId: input.userId,
+        tokenHash: input.tokenHash,
+        expiresAt: input.expiresAt,
+        consumedAt: null,
+        createdAt: nowIso(),
+      };
+      (kind === "email" ? bucket.emailTokens : bucket.resetTokens).push(token);
+      return token;
+    });
+  }
+
+  async createEmailToken(input: { userId: string; tokenHash: string; expiresAt: string }): Promise<AuthTokenRecord> {
+    return this.createToken(input.userId, "email", input);
+  }
+
+  async createResetToken(input: { userId: string; tokenHash: string; expiresAt: string }): Promise<AuthTokenRecord> {
+    return this.createToken(input.userId, "reset", input);
+  }
+
+  private async consumeToken(
+    tokenHash: string,
+    at: string,
+    kind: "email" | "reset",
+  ): Promise<AuthTokenRecord | null> {
+    const state = await this.load();
+    for (const bucket of Object.values(state.users)) {
+      const list = kind === "email" ? bucket.emailTokens : bucket.resetTokens;
+      const token = list.find(
+        (item) => item.tokenHash === tokenHash && !item.consumedAt && item.expiresAt > at,
+      );
+      if (token) {
+        token.consumedAt = at;
+        await this.save(state);
+        return clone(token);
+      }
+    }
+    return null;
+  }
+
+  async consumeEmailToken(tokenHash: string, at: string): Promise<AuthTokenRecord | null> {
+    return this.consumeToken(tokenHash, at, "email");
+  }
+
+  async consumeResetToken(tokenHash: string, at: string): Promise<AuthTokenRecord | null> {
+    return this.consumeToken(tokenHash, at, "reset");
+  }
+
+  async addPushSubscription(input: {
+    userId: string;
+    endpoint: string;
+    p256dh: string;
+    auth: string;
+    userAgent?: string | null;
+  }): Promise<PushSubscriptionRecord> {
+    return this.mutate(input.userId, (bucket) => {
+      const existing = bucket.pushSubscriptions.find((item) => item.endpoint === input.endpoint);
+      if (existing) {
+        existing.revokedAt = null;
+        existing.p256dh = input.p256dh;
+        existing.auth = input.auth;
+        return existing;
+      }
+      const subscription: PushSubscriptionRecord = {
+        id: newId("push"),
+        userId: input.userId,
+        endpoint: input.endpoint,
+        p256dh: input.p256dh,
+        auth: input.auth,
+        userAgent: input.userAgent ?? null,
+        revokedAt: null,
+        createdAt: nowIso(),
+      };
+      bucket.pushSubscriptions.push(subscription);
+      return subscription;
+    });
+  }
+
+  async listPushSubscriptions(userId: string): Promise<PushSubscriptionRecord[]> {
+    const state = await this.load();
+    return clone((state.users[userId]?.pushSubscriptions ?? []).filter((item) => !item.revokedAt));
+  }
+
+  async revokePushSubscription(userId: string, endpoint: string, at: string): Promise<boolean> {
+    return this.mutate(userId, (bucket) => {
+      const subscription = bucket.pushSubscriptions.find(
+        (item) => item.endpoint === endpoint && item.userId === userId && !item.revokedAt,
+      );
+      if (!subscription) return false;
+      subscription.revokedAt = at;
+      return true;
+    });
+  }
+
+  async recordPushDelivery(input: {
+    userId: string;
+    subscriptionId?: string | null;
+    reminderId?: string | null;
+    noticeId?: string | null;
+    status: string;
+    error?: string | null;
+  }): Promise<PushDeliveryRecord> {
+    return this.mutate(input.userId, (bucket) => {
+      const delivery: PushDeliveryRecord = {
+        id: newId("pd"),
+        userId: input.userId,
+        subscriptionId: input.subscriptionId ?? null,
+        reminderId: input.reminderId ?? null,
+        noticeId: input.noticeId ?? null,
+        status: input.status,
+        error: input.error ?? null,
+        attemptedAt: nowIso(),
+      };
+      bucket.pushDeliveries.unshift(delivery);
+      return delivery;
+    });
+  }
+
+  async listPushDeliveries(userId: string): Promise<PushDeliveryRecord[]> {
+    const state = await this.load();
+    return clone(state.users[userId]?.pushDeliveries ?? []);
   }
 
   async listAttendance(userId: string): Promise<AttendanceRecord[]> {
@@ -374,6 +646,14 @@ export class LocalJsonStore implements DataStore {
       if (!record) return null;
       Object.assign(record, patch);
       return record;
+    });
+  }
+
+  async deleteDocument(userId: string, id: string): Promise<boolean> {
+    return this.mutate(userId, (bucket) => {
+      const before = bucket.documents.length;
+      bucket.documents = bucket.documents.filter((item) => item.id !== id);
+      return bucket.documents.length !== before;
     });
   }
 

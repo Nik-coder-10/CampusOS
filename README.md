@@ -1,156 +1,137 @@
-# CampusOS — JECRC Student ERP Companion (Milestone 2)
+# CampusOS — JECRC Student ERP Companion (Milestone 3)
 
-Milestone 2 makes academic management functional **independently of live ERP access**.
-Students can import and analyse attendance, manage assignments/notices/timetables,
-validate and optimize PDFs, prepare submissions, and receive server-side deadline
-reminders. The JECRC/Mastersoft connector remains demo-only and honest: there is
-**no ERP login, CAPTCHA handling, scraping or automated submission**.
+CampusOS is now a multi-user application with real authentication, PostgreSQL
+persistence, private Supabase storage, Redis-backed background jobs and Web Push.
+The JECRC/Mastersoft integration remains **disabled**: no ERP login, CAPTCHA
+handling, scraping or automated submission exists.
 
-See [`docs/erp-integration.md`](docs/erp-integration.md) for the public-interface
-investigation and authorization requirements.
+See [`docs/erp-integration.md`](docs/erp-integration.md) for the exact
+authorization requirements and [`docs/security.md`](docs/security.md) for the
+security audit and open items.
 
 ## Updated project structure
 
 ```
-CampusOS/
-├─ apps/web/                       Next.js App Router UI + API routes
-│  ├─ app/api/                     attendance, assignments, notices, timetable,
-│  │                               examinations, documents, submissions,
-│  │                               reminders, notifications, session
-│  ├─ app/{documents,submissions,notifications}/   new pages
-│  ├─ components/forms/            client forms with loading/error/success states
-│  └─ lib/{auth,data,security,services}/
-├─ services/
-│  ├─ worker/                      Redis/BullMQ reminder scheduler + dispatcher
-│  └─ erp-service/                 FastAPI scaffold (health only)
-├─ packages/
-│  ├─ database/                    Prisma schema, migrations, Prisma + JSON stores
-│  ├─ shared-types/                Zod models, projection/CSV/reminder/submission rules
-│  ├─ document-processing/         PDF-only validation + replaceable processor
-│  ├─ ui/                          shadcn-style primitives + source labels
-│  └─ erp-connectors/              Adapter interfaces, capability flags, JECRC demo
-├─ docs/                           architecture, ERP, security, roadmap
-└─ .env.example
+apps/web/                    App Router UI, auth pages/routes, API routes, /sw.js
+packages/
+  auth/                      Argon2id, tokens, CSRF, validation schemas
+  database/                  Prisma schema, migration, Prisma store (dev JSON opt-in)
+  document-processing/       PDF engine + Supabase/local private storage providers
+  push/                      VAPID Web Push sender and delivery records
+  shared-types/              Zod models, attendance/CSV/reminder/submission rules
+  ui/                        Reusable components and source labels
+  erp-connectors/            Adapter interfaces, honest JECRC demo connector
+services/
+  worker/                    BullMQ reminders, retries, DLQ, monitoring
+  erp-service/               FastAPI scaffold (health only)
+docs/                        architecture, ERP, security, roadmap
 ```
 
-## Implemented modules
+## Implemented in milestone 3
 
-| Module | What works now |
+- **Auth:** registration, email verification, login, password reset, Argon2id hashing, hashed session tokens, HttpOnly/SameSite/Secure cookies, expiry/revocation/logout-all, lockout, CSRF.
+- **Authorization:** `requireUserId()` on every protected API route, `requirePageUser()` on pages; user ids come from sessions, never request parameters.
+- **Database:** expanded Prisma models (sessions, tokens, push subscriptions/deliveries, auth actions), regenerated migration, production guard against JSON fallback, transactions for attendance imports and submission confirmation, per-user indexes/constraints.
+- **Storage:** private Supabase bucket, user-prefixed paths, 60-second signed URLs, ownership checks, secure deletion, PDF validation and failure recovery from the stored original.
+- **Background:** Redis distributed rate limiter (fail-closed in production), BullMQ jobs with retries/backoff, dead-letter queue, duplicate prevention, ADMIN-only queue monitoring endpoint.
+- **Notifications:** Web Push with VAPID, service worker, subscribe/unsubscribe APIs, deadline and notice pushes, delivery status tracking.
+- **Documentation:** architecture, ERP authorization requirements, security audit, deployment/backup instructions below.
+
+## Environment variables
+
+Copy `.env.example` to `.env.local` (Next.js) and `.env` (Prisma CLI). Never commit real values.
+
+| Variable | Purpose |
 | --- | --- |
-| Attendance | Manual entry, CSV import with row-level validation, history, 75/80/85% consecutive-class projections, shortage flags |
-| Assignments | CRUD, six states, filtering/sorting, deadline reminders, dashboard deadlines |
-| Notices | CRUD, categories, bookmark/read state, PDF attachment validation |
-| Timetable | Event CRUD with classroom/instructor, exam dates, calendar and weekly views |
-| Documents | PDF extension/MIME/magic-byte validation, size limits, path-traversal-safe storage, original preserved, separate optimized copy with reduction stats |
-| Submissions | `preparing → validated → compressed → ready → confirmed`; receipt and timestamp entered by the student only |
-| Reminders | 7d/3d/24h/1h offsets, Asia/Kolkata, per-user preferences, dedupe keys, deadline-change rescheduling, in-app notifications and delivery records |
-| Audit & isolation | Redacted audit events, explicit `userId` scoping in every store method |
+| `DATABASE_URL` | PostgreSQL connection — **required in production** |
+| `CAMPUSOS_STORAGE_BACKEND` | Set `prisma` to forbid the dev JSON fallback |
+| `APP_URL` | Base URL for verification/reset links |
+| `CSRF_SECRET` | Required in production for CSRF HMAC |
+| `RESEND_API_KEY`, `EMAIL_FROM` | Email delivery (console provider in dev only) |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_BUCKET` | Private PDF storage |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Web Push |
+| `CAMPUSOS_STAGING_DIR`, `CAMPUSOS_DATA_DIR` | Temporary PDF staging / dev JSON store |
+| `REDIS_URL`, `WORKER_ENABLED` | Rate limiting and BullMQ worker |
 
-## Local setup
+Generate VAPID keys with `npm run vapid:keys`.
+
+## Local setup (development)
 
 ```bash
 npm install
 npm run db:generate
-copy .env.example .env.local        # Next.js
-copy .env.example .env              # Prisma CLI
-npm run dev                         # http://localhost:3000
+copy .env.example .env.local
+copy .env.example .env
+npm run dev                       # http://localhost:3000
 ```
 
-No database is required for local evaluation: without `DATABASE_URL`, CampusOS uses
-a gitignored JSON store under `apps/web/.local-data`. Uploaded PDFs are stored under
-`apps/web/.local-storage` (or `CAMPUSOS_STORAGE_DIR`). Both are private paths, never
-served as public URLs. Demo data remains clearly labelled and separate.
+Without `DATABASE_URL`, development uses a gitignored JSON store and console
+email links. Register at `/register`; the verification URL is printed in the
+dev server console.
 
-### PostgreSQL (optional but recommended)
+## Production / deployment
+
+1. Provision PostgreSQL 14+, Redis 6.2+, a private Supabase bucket and Resend/VAPID credentials.
+2. Set all variables above. `NODE_ENV=production` forbids JSON storage, console email and missing CSRF/VAPID secrets.
+3. Apply migrations: `npm run migrate:deploy`.
+4. Deploy `apps/web` to Vercel (Node runtime). Deploy `services/worker` separately with the same `DATABASE_URL` and `REDIS_URL`, and `WORKER_ENABLED=true`.
+5. Create the private Supabase bucket named by `SUPABASE_BUCKET`; do not expose the service-role key to the browser.
+6. Configure the service worker at `/sw.js` and allow push permissions in the browser.
+
+### Database migration details
+
+Migration: `packages/database/prisma/migrations/20261209000000_init/migration.sql`
+(519 lines, UTF-8). It creates users with `passwordHash`/verification fields,
+sessions, email/reset tokens, push subscriptions/deliveries, all academic tables,
+enums, uniqueness constraints and per-user indexes. It was applied successfully
+to a real PostgreSQL 16 instance during verification. For future schema changes
+use `npm run db:migrate` in development and commit the generated SQL.
+
+### Backup and restoration
 
 ```bash
-docker run --name campusos-db -e POSTGRES_PASSWORD=postgres \
-  -e POSTGRES_DB=campusos -p 5432:5432 -d postgres:16
+# Backup
+pg_dump "$DATABASE_URL" -Fc -f campusos.backup
+
+# Restore into an empty database
+pg_restore --clean --if-exists -d "$RESTORE_DATABASE_URL" campusos.backup
 ```
 
-Set `DATABASE_URL` in both `.env` and `.env.local`, then:
-
-```bash
-npx prisma migrate deploy --schema packages/database/prisma/schema.prisma
-# or: npm run db:push
-```
-
-The initial migration is at
-`packages/database/prisma/migrations/20261209000000_init/migration.sql`. It creates
-all tables, enums, constraints and indexes (including the attendance uniqueness
-constraint and per-user indexes on assignments, notices, reminders and documents).
-
-### Redis/BullMQ worker (optional)
-
-```bash
-# With REDIS_URL set:
-npm run dev -w @campusos/worker
-```
-
-Set `WORKER_ENABLED=true` and `REDIS_URL=redis://...`. Without Redis, due reminders
-are evaluated server-side when reminder APIs are called. This is a documented
-development fallback, never a browser timer.
-
-## Environment variables
-
-See `.env.example`. Key additions in milestone 2: `CAMPUSOS_DATA_DIR`,
-`CAMPUSOS_STORAGE_DIR`, `REDIS_URL`, `WORKER_ENABLED`. No secret values are ever
-displayed in the UI; Settings only reports whether a variable is present.
+Take backups before migrations, store them encrypted, and test restores
+periodically. Supabase objects need a separate bucket backup (e.g. versioned
+objects or periodic sync); database backups do not include PDF files.
 
 ## New API endpoints
 
-| Endpoint | Operations |
-| --- | --- |
-| `/api/session` | GET/POST development identity shim (not authentication) |
-| `/api/attendance` | GET list/projections, POST manual record, DELETE by id |
-| `/api/attendance/import` | POST multipart CSV import |
-| `/api/assignments` | GET/POST/PATCH/DELETE |
-| `/api/notices` | GET/POST/PATCH/DELETE (PDF attachment supported) |
-| `/api/timetable` | GET/POST/PATCH/DELETE |
-| `/api/examinations` | GET/POST |
-| `/api/documents` | GET list, POST multipart PDF upload + optional compression |
-| `/api/submissions` | GET/POST/PATCH (validate, compress, ready, confirm) |
-| `/api/reminders` | GET/POST (sync/dispatch)/PATCH preferences |
-| `/api/notifications` | GET/PATCH mark read |
+`/api/auth/{register,verify-email,login,logout,logout-all,me,password-reset/request,password-reset/confirm}`,
+`/api/session` (read-only legacy check), `/api/push/{public-key,subscribe,unsubscribe,deliveries}`,
+`/api/documents/{process,url}`, `/api/admin/queue`, plus the milestone-2 academic
+routes, all protected by session authorization and (for mutations) CSRF.
 
-All mutations are validated with Zod, scoped to the request user, and audited.
-
-## Tests and verification
+## Tests and results
 
 ```bash
-npm run typecheck   # all 7 workspaces
-npm test            # 37 tests, all passing
-npm run build       # Next.js 16 production build
+npm run typecheck   # 9 workspaces — passed
+npm test            # 52 tests — all passed
+npm run build       # Next.js 16 production build — passed
 ```
 
-Coverage includes attendance math and projections, CSV validation, deadlines,
-reminder scheduling/dedupe/rescheduling, submission transitions, PDF validation,
-image optimization, corrupted-document handling, student isolation, and ERP
-capability reporting. API workflows were smoke-tested end-to-end, including CSV
-import, PDF upload/compression, the full preparation flow, reminder dispatch and
-cross-user isolation.
+Integration checks performed locally:
 
-## Migration details
+- PostgreSQL 16 migration applied to real databases (`campusos`, `campusos_test`); verified 2 users, 2 sessions, 1 assignment, 7 audit rows via Prisma.
+- End-to-end auth: register → verify → login → CSRF-protected assignment creation → logout → 401; session tokens differed across logins; cross-user assignment counts 1 vs 0.
+- Redis 5 rate limiting: 3 accepted reset requests, 4th returned 429; Redis keys created.
+- BullMQ worker started with `REDIS_URL` (Redis 5.0.14), created reminder queues and a repeating scheduler; ADMIN monitoring endpoint returned queue counts, student got 403.
+- Invalid `.exe` upload rejected with 400; no PDF stored.
+- Prisma client generated from final schema.
 
-Prisma 6 schema changes: new `AttendanceImport`, `DocumentAsset`,
-`SubmissionPreparation`, `ReminderPreference`, `Reminder`, `ReminderDelivery` and
-`InAppNotification` models; expanded `Assignment` (statuses, size/MIME limits),
-`Notice` (read/bookmark/attachment), `TimetableEvent` (instructor), extended
-`AuditAction`, and new indexes/uniqueness. Demo data is never written by the ERP
-connector. The JSON fallback mirrors the same shapes for local development.
+Node's built-in test runner requires Node ≥ 22.6.
 
 ## Remaining limitations
 
-- No authorized JECRC/Mastersoft API. All live capability flags remain `false`; no login or submission automation exists.
-- The session selector is a **development identity shim**, not real authentication. Replace with institution-approved SSO before storing real student data.
-- The in-memory rate limiter is dev-only; use Redis-backed limiting in production.
-- Web Push is interface-only; no push notifications are sent.
-- PDF optimization targets simple RGB/JPEG images and object streams; other color spaces are preserved unchanged.
-- No local PostgreSQL/Redis daemon was available during development; Prisma schema, generated client and migration SQL were validated, but a live database was not exercised here.
-
-## Honesty note
-
-Demo records are fictional and labelled `Demo data`. Manual and imported records
-are labelled `Manual` / `Imported`. A preparation is never reported as submitted
-to JECRC unless the student enters an ERP confirmation and timestamp; even then it
-is described as student-reported, not ERP-verified.
+- No official JECRC/Mastersoft API; all live capability flags remain false.
+- Web Push delivery to a real browser and Resend email delivery were not exercised (no credentials/browser subscription).
+- Supabase signed URLs and deletion were tested with the local development provider only; real bucket credentials were unavailable.
+- Redis 3.0.504 from winget is too old for BullMQ; verification used a downloaded Redis 5.0.14 build. Production should use Redis ≥ 6.2.
+- `npm audit` reports four high-severity advisories in Prisma 6 CLI-only dependencies, not in the running app.
+- External penetration testing and privacy review are outstanding. **Production readiness is not claimed** until those and the credential-dependent checks are completed.

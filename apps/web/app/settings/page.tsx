@@ -3,6 +3,7 @@ import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, Separ
 import { getErpConnector, resolveConnectorMode, type ErpConnector } from "@campusos/erp-connectors";
 import { PageHeader } from "@/components/page-header";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { LogoutButton } from "@/components/forms/logout-button";
 
 export const dynamic = "force-dynamic";
 
@@ -131,6 +132,17 @@ export default function SettingsPage() {
                 <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 Detailed decisions are documented in <code className="font-mono">docs/</code>.
               </p>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Session</CardTitle>
+              <CardDescription>Revoke this session or every device</CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-wrap gap-2">
+              <LogoutButton />
+              <LogoutButton all />
             </CardContent>
           </Card>
         </div>

@@ -12,6 +12,7 @@
     "@campusos/database": "0.1.0",
     "@campusos/document-processing": "0.1.0",
     "@campusos/erp-connectors": "0.1.0",
+    "@campusos/push": "0.1.0",
     "@campusos/shared-types": "0.1.0",
     "@campusos/ui": "0.1.0",
     "@campusos/worker": "0.1.0",

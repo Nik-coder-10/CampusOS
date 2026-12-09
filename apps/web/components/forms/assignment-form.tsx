@@ -1,4 +1,5 @@
 "use client";
+import { apiFetch } from "@/lib/client/api";
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -24,7 +25,7 @@ export function AssignmentForm() {
     setBusy(true);
     setStatus(null);
     try {
-      const response = await fetch("/api/assignments", {
+      const response = await apiFetch("/api/assignments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

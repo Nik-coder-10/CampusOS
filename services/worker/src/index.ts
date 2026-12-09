@@ -1,11 +1,7 @@
 import { getDataStore } from "@campusos/database";
+import { DEAD_LETTER_QUEUE, REMINDER_QUEUE } from "./config.ts";
 import { dispatchDueReminders, scheduleRemindersForUser } from "./reminders.ts";
 
-/**
- * Redis/BullMQ reminder worker. It is disabled unless WORKER_ENABLED=true and
- * REDIS_URL is set. Without Redis, CampusOS still evaluates due reminders
- * server-side on API requests (documented as a development fallback).
- */
 async function start(): Promise<void> {
   if (process.env.WORKER_ENABLED !== "true" || !process.env.REDIS_URL) {
     console.info("[worker] disabled: set WORKER_ENABLED=true and REDIS_URL to enable BullMQ jobs.");
@@ -18,16 +14,21 @@ async function start(): Promise<void> {
   ]);
   const connection = new Redis(process.env.REDIS_URL, { maxRetriesPerRequest: null });
   const store = getDataStore();
-  const queue = new Queue("campusos-reminders", { connection });
+  const queue = new Queue(REMINDER_QUEUE, { connection });
+  const deadLetter = new Queue(DEAD_LETTER_QUEUE, { connection });
 
   await queue.upsertJobScheduler(
     "reminder-dispatch",
     { every: 30_000 },
-    { name: "dispatch-due", data: {} },
+    {
+      name: "dispatch-due",
+      data: {},
+      opts: { attempts: 3, backoff: { type: "exponential", delay: 5000 } },
+    },
   );
 
-  new Worker(
-    "campusos-reminders",
+  const worker = new Worker(
+    REMINDER_QUEUE,
     async (job) => {
       if (job.name === "dispatch-due") return dispatchDueReminders(store);
       if (job.name === "sync-reminders") {
@@ -37,8 +38,18 @@ async function start(): Promise<void> {
       }
       return { skipped: job.name };
     },
-    { connection },
+    { connection, concurrency: 5 },
   );
+
+  worker.on("failed", async (job, error) => {
+    if (!job || job.attemptsMade < 3) return;
+    // Duplicate prevention: a stable id avoids re-queuing the same failure.
+    await deadLetter.add(
+      "failed-job",
+      { name: job.name, data: job.data, error: error.message },
+      { jobId: `dlq-${job.id}`, attempts: 1, removeOnComplete: false },
+    );
+  });
 
   console.info("[worker] BullMQ reminder worker started.");
 }

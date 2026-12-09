@@ -2,7 +2,7 @@ import { z } from "zod";
 import { NextResponse } from "next/server";
 import { getDataStore } from "@campusos/database";
 import { attendanceProjections, overallAttendance } from "@campusos/shared-types";
-import { getWriteUserId } from "@/lib/auth/session";
+import { requireCsrf, requireUserId } from "@/lib/auth/session";
 import { badRequest, serverError } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +16,7 @@ const recordSchema = z.object({
 
 export async function GET() {
   try {
-    const userId = await getWriteUserId();
+    const userId = await requireUserId();
     const records = await getDataStore().listAttendance(userId);
     const imports = await getDataStore().listAttendanceImports(userId);
     return NextResponse.json({
@@ -34,7 +34,8 @@ export async function POST(request: Request) {
   const parsed = recordSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return badRequest("Invalid attendance record");
   try {
-    const userId = await getWriteUserId();
+    await requireCsrf(request);
+    const userId = await requireUserId();
     const record = {
       ...parsed.data,
       id: `att-${globalThis.crypto.randomUUID()}`,
@@ -52,7 +53,8 @@ export async function DELETE(request: Request) {
   const id = new URL(request.url).searchParams.get("id");
   if (!id) return badRequest("Missing id");
   try {
-    const userId = await getWriteUserId();
+    await requireCsrf(request);
+    const userId = await requireUserId();
     const removed = await getDataStore().deleteAttendance(userId, id);
     return NextResponse.json({ removed });
   } catch (error) {

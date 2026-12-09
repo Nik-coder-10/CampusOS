@@ -5,6 +5,7 @@ import {
 } from "@campusos/shared-types";
 import { NextResponse } from "next/server";
 import { checkRateLimit } from "@/lib/security/rate-limit";
+import { requireCsrf } from "@/lib/auth/session";
 
 /**
  * Metadata-only preflight. It does not accept, store or upload file bytes.
@@ -12,7 +13,7 @@ import { checkRateLimit } from "@/lib/security/rate-limit";
  */
 export async function POST(request: Request) {
   const clientKey = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  const rate = checkRateLimit(`file-validate:${clientKey}`);
+  const rate = await checkRateLimit(`file-validate:${clientKey}`);
   if (!rate.allowed) {
     return NextResponse.json(
       { error: "Too many validation requests. Try again shortly." },
@@ -22,6 +23,7 @@ export async function POST(request: Request) {
 
   let body: unknown;
   try {
+    await requireCsrf(request);
     body = await request.json();
   } catch {
     return NextResponse.json({ error: "Request body must be valid JSON." }, { status: 400 });

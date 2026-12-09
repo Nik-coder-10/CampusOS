@@ -1,4 +1,5 @@
 "use client";
+import { apiFetch } from "@/lib/client/api";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -36,7 +37,7 @@ export function ReminderPreferencesForm({
     setBusy(true);
     setStatus(null);
     try {
-      const response = await fetch("/api/reminders", {
+      const response = await apiFetch("/api/reminders", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(draft),
@@ -55,7 +56,7 @@ export function ReminderPreferencesForm({
   async function run(action: "sync" | "dispatch") {
     setBusy(true);
     try {
-      const response = await fetch("/api/reminders", {
+      const response = await apiFetch("/api/reminders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action }),
@@ -72,7 +73,7 @@ export function ReminderPreferencesForm({
   }
 
   async function markRead(id: string) {
-    const response = await fetch("/api/notifications", {
+    const response = await apiFetch("/api/notifications", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id }),

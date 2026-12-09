@@ -118,8 +118,102 @@ export type PreferencePatch = Partial<
  * Server-side data boundary. Every method takes an explicit userId and must
  * scope its result to that user. No method accepts ERP credentials or tokens.
  */
+export interface AuthUser {
+  id: string;
+  email: string;
+  name: string;
+  passwordHash: string;
+  emailVerifiedAt: string | null;
+  role: "STUDENT" | "ADMIN";
+  failedLoginAttempts: number;
+  lockedUntil: string | null;
+  createdAt: string;
+}
+
+export interface SessionRecord {
+  id: string;
+  userId: string;
+  tokenHash: string;
+  expiresAt: string;
+  revokedAt: string | null;
+  createdAt: string;
+  lastUsedAt: string;
+  ipHash: string | null;
+  userAgent: string | null;
+}
+
+export interface AuthTokenRecord {
+  id: string;
+  userId: string;
+  tokenHash: string;
+  expiresAt: string;
+  consumedAt: string | null;
+  createdAt: string;
+}
+
+export interface PushSubscriptionRecord {
+  id: string;
+  userId: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  userAgent: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+}
+
+export interface PushDeliveryRecord {
+  id: string;
+  userId: string;
+  subscriptionId: string | null;
+  reminderId: string | null;
+  noticeId: string | null;
+  status: string;
+  error: string | null;
+  attemptedAt: string;
+}
+
 export interface DataStore {
-  ensureUser(userId: string): Promise<void>;
+  createUser(input: { email: string; name: string; passwordHash: string }): Promise<AuthUser>;
+  getUserByEmail(email: string): Promise<AuthUser | null>;
+  getUserById(id: string): Promise<AuthUser | null>;
+  markEmailVerified(userId: string, at: string): Promise<void>;
+  setPasswordHash(userId: string, passwordHash: string): Promise<void>;
+  recordFailedLogin(userId: string, at: string, lockedUntil: string | null): Promise<void>;
+  clearLoginFailures(userId: string): Promise<void>;
+  createSession(input: {
+    userId: string;
+    tokenHash: string;
+    expiresAt: string;
+    ipHash?: string | null;
+    userAgent?: string | null;
+  }): Promise<SessionRecord>;
+  getSessionByTokenHash(tokenHash: string): Promise<SessionRecord | null>;
+  touchSession(id: string, at: string): Promise<void>;
+  revokeSession(id: string, at: string): Promise<void>;
+  revokeAllSessions(userId: string, at: string): Promise<void>;
+  createEmailToken(input: { userId: string; tokenHash: string; expiresAt: string }): Promise<AuthTokenRecord>;
+  consumeEmailToken(tokenHash: string, at: string): Promise<AuthTokenRecord | null>;
+  createResetToken(input: { userId: string; tokenHash: string; expiresAt: string }): Promise<AuthTokenRecord>;
+  consumeResetToken(tokenHash: string, at: string): Promise<AuthTokenRecord | null>;
+  addPushSubscription(input: {
+    userId: string;
+    endpoint: string;
+    p256dh: string;
+    auth: string;
+    userAgent?: string | null;
+  }): Promise<PushSubscriptionRecord>;
+  listPushSubscriptions(userId: string): Promise<PushSubscriptionRecord[]>;
+  revokePushSubscription(userId: string, endpoint: string, at: string): Promise<boolean>;
+  recordPushDelivery(input: {
+    userId: string;
+    subscriptionId?: string | null;
+    reminderId?: string | null;
+    noticeId?: string | null;
+    status: string;
+    error?: string | null;
+  }): Promise<PushDeliveryRecord>;
+  listPushDeliveries(userId: string): Promise<PushDeliveryRecord[]>;
 
   listAttendance(userId: string): Promise<AttendanceRecord[]>;
   addAttendance(
@@ -151,6 +245,7 @@ export interface DataStore {
   getDocument(userId: string, id: string): Promise<DocumentAsset | null>;
   listDocuments(userId: string): Promise<DocumentAsset[]>;
   updateDocument(userId: string, id: string, patch: DocumentPatch): Promise<DocumentAsset | null>;
+  deleteDocument(userId: string, id: string): Promise<boolean>;
 
   createSubmission(userId: string, input: NewSubmission): Promise<SubmissionPreparation>;
   getSubmission(userId: string, id: string): Promise<SubmissionPreparation | null>;

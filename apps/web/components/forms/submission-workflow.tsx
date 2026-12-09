@@ -1,4 +1,5 @@
 "use client";
+import { apiFetch } from "@/lib/client/api";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -43,7 +44,7 @@ export function SubmissionWorkflow({
     setBusy(true);
     setStatus(null);
     try {
-      const response = await fetch("/api/submissions", {
+      const response = await apiFetch("/api/submissions", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id, action: name }),
@@ -63,7 +64,7 @@ export function SubmissionWorkflow({
     setBusy(true);
     setStatus(null);
     try {
-      const response = await fetch("/api/submissions", {
+      const response = await apiFetch("/api/submissions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ assignmentId, documentId }),
@@ -83,7 +84,7 @@ export function SubmissionWorkflow({
     setBusy(true);
     setStatus(null);
     try {
-      const response = await fetch("/api/submissions", {
+      const response = await apiFetch("/api/submissions", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

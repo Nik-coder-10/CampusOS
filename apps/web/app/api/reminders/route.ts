@@ -2,14 +2,14 @@ import { z } from "zod";
 import { NextResponse } from "next/server";
 import { getDataStore } from "@campusos/database";
 import { dispatchDueReminders, scheduleRemindersForUser } from "@campusos/worker/reminders";
-import { getWriteUserId } from "@/lib/auth/session";
+import { requireCsrf, requireUserId } from "@/lib/auth/session";
 import { badRequest, serverError } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const userId = await getWriteUserId();
+    const userId = await requireUserId();
     const [preferences, reminders] = await Promise.all([
       getDataStore().getReminderPreference(userId),
       getDataStore().listReminders(userId),
@@ -25,7 +25,8 @@ export async function POST(request: Request) {
   const action = typeof body === "object" && body !== null && "action" in body ? body.action : "sync";
   if (action !== "sync" && action !== "dispatch") return badRequest("Unknown reminder action");
   try {
-    const userId = await getWriteUserId();
+    await requireCsrf(request);
+    const userId = await requireUserId();
     const result = action === "sync"
       ? await scheduleRemindersForUser(getDataStore(), userId)
       : await dispatchDueReminders(getDataStore());
@@ -50,7 +51,8 @@ export async function PATCH(request: Request) {
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return badRequest("Invalid preferences", parsed.error.issues);
   try {
-    const userId = await getWriteUserId();
+    await requireCsrf(request);
+    const userId = await requireUserId();
     const preferences = await getDataStore().upsertReminderPreference(userId, parsed.data);
     await scheduleRemindersForUser(getDataStore(), userId);
     await getDataStore().appendAudit(userId, "SETTINGS_UPDATE", { scope: "reminders" });

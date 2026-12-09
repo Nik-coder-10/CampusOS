@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { NextResponse } from "next/server";
 import { getDataStore } from "@campusos/database";
-import { getWriteUserId } from "@/lib/auth/session";
+import { requireCsrf, requireUserId } from "@/lib/auth/session";
 import { badRequest, serverError } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +17,7 @@ const schema = z.object({
 export async function GET() {
   try {
     return NextResponse.json({
-      examinations: await getDataStore().listExaminations(await getWriteUserId()),
+      examinations: await getDataStore().listExaminations(await requireUserId()),
     });
   } catch (error) {
     return serverError(error);
@@ -28,7 +28,8 @@ export async function POST(request: Request) {
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return badRequest("Invalid examination", parsed.error.issues);
   try {
-    const userId = await getWriteUserId();
+    await requireCsrf(request);
+    const userId = await requireUserId();
     const exam = await getDataStore().createExamination(userId, { ...parsed.data, source: "manual" });
     return NextResponse.json({ exam }, { status: 201 });
   } catch (error) {

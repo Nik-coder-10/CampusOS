@@ -1,0 +1,18 @@
+{
+  "name": "@campusos/erp-connectors",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./jecrc-mastersoft": "./src/jecrc-mastersoft/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@campusos/shared-types": "0.1.0"
+  }
+}

@@ -1,0 +1,12 @@
+[project]
+name = "campusos-erp-service"
+version = "0.1.0"
+description = "CampusOS ERP integration service scaffold (no live ERP operations)"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115,<1",
+  "uvicorn>=0.30,<1",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8,<10"]

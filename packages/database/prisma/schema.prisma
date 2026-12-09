@@ -1,0 +1,187 @@
+// CampusOS PostgreSQL schema. Milestone 1 defines the data model only;
+// no live ERP records are imported or written by the demo adapter.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  STUDENT
+  ADMIN
+}
+
+enum SyncState {
+  IDLE
+  SYNCING
+  SUCCESS
+  ERROR
+  DEMO
+}
+
+enum AuditAction {
+  LOGIN
+  LOGOUT
+  ATTENDANCE_SYNC
+  NOTICE_SYNC
+  ASSIGNMENT_SYNC
+  FILE_VALIDATE
+  ASSIGNMENT_SUBMIT
+  SETTINGS_UPDATE
+}
+
+model User {
+  id           String               @id @default(cuid())
+  email        String               @unique
+  name         String
+  role         Role                 @default(STUDENT)
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+  profile      StudentProfile?
+  attendance   AttendanceRecord[]
+  notices      Notice[]
+  assignments  Assignment[]
+  timetable    TimetableEvent[]
+  examinations ExaminationEvent[]
+  syncRuns     SyncRun[]
+  connection   ConnectionMetadata?
+}
+
+model StudentProfile {
+  id               String   @id @default(cuid())
+  userId           String   @unique
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  enrollmentNumber String   @unique
+  program          String
+  semester         Int
+  /// Opaque ERP subject identifier. Never store a password, cookie or token here.
+  erpSubjectId     String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+}
+
+model AttendanceRecord {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subjectCode String
+  subjectName String
+  date        DateTime
+  /// present | absent | late | excused
+  status      String
+  /// demo | erp-live
+  source      String   @default("demo")
+  createdAt   DateTime @default(now())
+
+  @@index([userId, date])
+  @@index([userId, subjectCode])
+}
+
+model Notice {
+  id          String   @id @default(cuid())
+  /// Null for university-wide notices.
+  userId      String?
+  user        User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String
+  body        String
+  /// academic | administrative | exam | event | placement
+  category    String
+  publishedAt DateTime
+  isPinned    Boolean  @default(false)
+  source      String   @default("demo")
+
+  @@index([publishedAt])
+}
+
+model Assignment {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String
+  subjectCode String
+  subjectName String
+  description String
+  dueAt       DateTime
+  /// pending | submitted | graded
+  status      String   @default("pending")
+  source      String   @default("demo")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userId, dueAt])
+}
+
+model TimetableEvent {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String
+  subjectCode String?
+  startsAt    DateTime
+  endsAt      DateTime
+  location    String
+  /// class | lab | exam | event
+  kind        String
+  source      String   @default("demo")
+
+  @@index([userId, startsAt])
+}
+
+model ExaminationEvent {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String
+  subjectCode String?
+  startsAt    DateTime
+  endsAt      DateTime
+  venue       String
+  source      String   @default("demo")
+
+  @@index([userId, startsAt])
+}
+
+model SyncRun {
+  id          String     @id @default(cuid())
+  userId      String?
+  user        User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
+  state       SyncState
+  message     String?
+  startedAt   DateTime   @default(now())
+  finishedAt  DateTime?
+
+  @@index([startedAt])
+}
+
+model AuditLog {
+  id         String      @id @default(cuid())
+  /// Null when the actor is not authenticated.
+  actorId    String?
+  action     AuditAction
+  targetType String?
+  targetId   String?
+  /// Redacted by shared/security before persistence.
+  metadata   Json?
+  createdAt  DateTime    @default(now())
+
+  @@index([createdAt])
+  @@index([actorId, createdAt])
+}
+
+/// AES-256-GCM ciphertext for connection metadata. Plaintext values never
+/// enter the database; keyRef points to an external secret manager/KMS.
+model ConnectionMetadata {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider  String
+  keyRef    String
+  iv        Bytes
+  authTag   Bytes
+  encrypted Bytes
+  updatedAt DateTime @updatedAt
+}

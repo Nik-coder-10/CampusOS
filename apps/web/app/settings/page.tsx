@@ -4,6 +4,7 @@ import { getErpConnector, resolveConnectorMode, type ErpConnector } from "@campu
 import { PageHeader } from "@/components/page-header";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { LogoutButton } from "@/components/forms/logout-button";
+import { AccountActions } from "@/components/forms/account-actions";
 
 export const dynamic = "force-dynamic";
 
@@ -134,6 +135,8 @@ export default function SettingsPage() {
               </p>
             </CardContent>
           </Card>
+
+          <AccountActions />
 
           <Card>
             <CardHeader>

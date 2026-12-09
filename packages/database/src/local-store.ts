@@ -435,6 +435,19 @@ export class LocalJsonStore implements DataStore {
     return clone(state.users[userId]?.pushDeliveries ?? []);
   }
 
+  async exportUserData(userId: string): Promise<Record<string, unknown>> {
+    const state = await this.load();
+    return clone(state.users[userId] ?? {});
+  }
+
+  async deleteUser(userId: string): Promise<boolean> {
+    const state = await this.load();
+    if (!state.users[userId]) return false;
+    delete state.users[userId];
+    await this.save(state);
+    return true;
+  }
+
   async listAttendance(userId: string): Promise<AttendanceRecord[]> {
     const state = await this.load();
     return clone(state.users[userId]?.attendance ?? []);

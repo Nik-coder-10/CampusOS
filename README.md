@@ -1,13 +1,13 @@
-# CampusOS — JECRC Student ERP Companion (Milestone 3)
+# CampusOS — JECRC Student ERP Companion (Milestone 4)
 
 CampusOS is now a multi-user application with real authentication, PostgreSQL
 persistence, private Supabase storage, Redis-backed background jobs and Web Push.
 The JECRC/Mastersoft integration remains **disabled**: no ERP login, CAPTCHA
 handling, scraping or automated submission exists.
 
-See [`docs/erp-integration.md`](docs/erp-integration.md) for the exact
-authorization requirements and [`docs/security.md`](docs/security.md) for the
-security audit and open items.
+See [`docs/deployment.md`](docs/deployment.md) for the full deployment, staging,
+migration, load-test, security and launch-readiness record. ERP authorization
+requirements remain in [`docs/erp-integration.md`](docs/erp-integration.md).
 
 ## Updated project structure
 
@@ -26,6 +26,16 @@ services/
   erp-service/               FastAPI scaffold (health only)
 docs/                        architecture, ERP, security, roadmap
 ```
+
+## Added in milestone 4
+
+Deployment preflight and per-environment config validation, structured JSON logs
+with request IDs, error-tracking abstraction, DB/Redis health checks, admin
+operational health dashboard, Next.js security headers/same-origin CORS, worker
+graceful shutdown/health checks/Redis version gating/DLQ verification, branded
+email templates with no token logging, self-only push test notification,
+account export/deletion, CI pipeline, load-test harness and deployment/rollback
+documentation.
 
 ## Implemented in milestone 3
 

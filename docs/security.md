@@ -50,3 +50,12 @@ fallbacks. This document records the controls, the tests and the findings.
 - Web Push subscriptions are tied to one browser; multi-device management is not implemented.
 
 No claim of production readiness is made until the open items are closed with real infrastructure.
+
+## Milestone 4 internal review
+
+The final internal review is recorded in
+[`docs/deployment.md`](deployment.md#9-security--privacy-review-internal). It
+confirmed startup validation, structured redacted logging, security headers,
+worker hardening, account export/deletion and admin-only health visibility.
+It is an **internal review, not an external penetration test**; external testing
+and real Supabase/Resend/VAPID verification remain outstanding.

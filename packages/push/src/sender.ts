@@ -29,6 +29,8 @@ export interface PushPayload {
   title: string;
   body: string;
   url?: string;
+  /** Notification tag lets the browser collapse duplicate alerts. */
+  tag?: string;
 }
 
 export interface PushContext {

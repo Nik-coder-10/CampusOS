@@ -12,6 +12,8 @@
     "paths": {
       "@/*": ["./*"],
       "@campusos/shared-types": ["../../packages/shared-types/src/index.ts"],
+      "@campusos/config": ["../../packages/config/src/index.ts"],
+      "@campusos/observability": ["../../packages/observability/src/index.ts"],
       "@campusos/document-processing": ["../../packages/document-processing/src/index.ts"],
       "@campusos/push": ["../../packages/push/src/index.ts"],
       "@campusos/erp-connectors": ["../../packages/erp-connectors/src/index.ts"],

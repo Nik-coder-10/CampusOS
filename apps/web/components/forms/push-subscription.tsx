@@ -23,8 +23,31 @@ export function PushSubscriptionCard() {
   useEffect(() => {
     if ("serviceWorker" in navigator && "Notification" in window) {
       setEnabled(Notification.permission === "granted");
+      const onControllerChange = () => setEnabled(Notification.permission === "granted");
+      navigator.serviceWorker.addEventListener("controllerchange", onControllerChange);
+      return () => navigator.serviceWorker.removeEventListener("controllerchange", onControllerChange);
     }
   }, []);
+
+  async function checkForUpdates() {
+    const registration = await navigator.serviceWorker?.getRegistration();
+    if (registration) await registration.update();
+    setStatus({ type: "success", message: "Service worker update check complete." });
+  }
+
+  async function sendTest() {
+    setBusy(true);
+    try {
+      const response = await apiFetch("/api/push/test", { method: "POST" });
+      const data: { error?: string; result?: { sent: number } } = await response.json();
+      if (!response.ok) throw new Error(data.error ?? "Test notification failed");
+      setStatus({ type: "success", message: `Test notification sent to ${data.result?.sent ?? 0} device(s).` });
+    } catch (error) {
+      setStatus({ type: "error", message: error instanceof Error ? error.message : "Test failed" });
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function enable() {
     setBusy(true);
@@ -89,11 +112,15 @@ export function PushSubscriptionCard() {
         <p className="text-xs text-muted-foreground">
           Status: <span className="font-medium">{enabled ? "Enabled" : "Not enabled"}</span>
         </p>
-        {enabled ? (
-          <Button variant="outline" onClick={disable} disabled={busy}>Disable push</Button>
-        ) : (
-          <Button onClick={enable} disabled={busy}>Enable push</Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {enabled ? (
+            <Button variant="outline" onClick={disable} disabled={busy}>Disable push</Button>
+          ) : (
+            <Button onClick={enable} disabled={busy}>Enable push</Button>
+          )}
+          {enabled ? <Button variant="outline" onClick={sendTest} disabled={busy}>Send test notification</Button> : null}
+          <Button variant="ghost" onClick={checkForUpdates}>Check service worker updates</Button>
+        </div>
         <StatusMessage status={status} />
       </CardContent>
     </Card>

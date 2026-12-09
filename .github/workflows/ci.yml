@@ -1,0 +1,44 @@
+name: CampusOS CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: campusos_ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/campusos_ci?schema=public
+      APP_ENV: development
+      ERP_CONNECTOR_MODE: demo
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run db:generate
+      - run: npm run typecheck
+      - run: npm test
+      - name: Apply migrations to clean database
+        run: npm run migrate:deploy
+      - name: Verify no pending migrations
+        run: npx prisma migrate status --schema packages/database/prisma/schema.prisma
+      - run: npm run build
+      - name: Deployment preflight (development profile)
+        run: npm run preflight

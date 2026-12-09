@@ -1,6 +1,6 @@
 /* CampusOS service worker: displays push notifications only. */
 self.addEventListener("push", (event) => {
-  let payload = { title: "CampusOS", body: "", url: "/" };
+  let payload = { title: "CampusOS", body: "", url: "/", tag: "campusos-deadline" };
   try {
     if (event.data) payload = { ...payload, ...event.data.json() };
   } catch {
@@ -10,7 +10,7 @@ self.addEventListener("push", (event) => {
     self.registration.showNotification(payload.title, {
       body: payload.body,
       data: { url: payload.url || "/" },
-      tag: "campusos-deadline",
+      tag: payload.tag || "campusos-deadline",
     }),
   );
 });

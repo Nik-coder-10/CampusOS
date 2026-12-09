@@ -214,6 +214,8 @@ export interface DataStore {
     error?: string | null;
   }): Promise<PushDeliveryRecord>;
   listPushDeliveries(userId: string): Promise<PushDeliveryRecord[]>;
+  exportUserData(userId: string): Promise<Record<string, unknown>>;
+  deleteUser(userId: string): Promise<boolean>;
 
   listAttendance(userId: string): Promise<AttendanceRecord[]>;
   addAttendance(

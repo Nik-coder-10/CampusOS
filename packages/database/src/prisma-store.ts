@@ -459,6 +459,37 @@ export class PrismaDataStore implements DataStore {
     return rows.map(mapPushDelivery);
   }
 
+  async exportUserData(userId: string): Promise<Record<string, unknown>> {
+    const [user, attendance, imports, assignments, notices, timetable, examinations, documents, submissions, reminders, preferences, notifications, pushSubscriptions, pushDeliveries] =
+      await Promise.all([
+        this.getUserById(userId),
+        this.listAttendance(userId),
+        this.listAttendanceImports(userId),
+        this.listAssignments(userId),
+        this.listNotices(userId),
+        this.listTimetable(userId),
+        this.listExaminations(userId),
+        this.listDocuments(userId),
+        this.listSubmissions(userId),
+        this.listReminders(userId),
+        this.getReminderPreference(userId),
+        this.listNotifications(userId),
+        this.listPushSubscriptions(userId),
+        this.listPushDeliveries(userId),
+      ]);
+    return { user, attendance, imports, assignments, notices, timetable, examinations, documents, submissions, reminders, preferences, notifications, pushSubscriptions, pushDeliveries };
+  }
+
+  async deleteUser(userId: string): Promise<boolean> {
+    const prisma = getPrismaClient();
+    return prisma.$transaction(async (tx) => {
+      const user = await tx.user.findUnique({ where: { id: userId } });
+      if (!user) return false;
+      await tx.user.delete({ where: { id: userId } });
+      return true;
+    });
+  }
+
   async listAttendance(userId: string): Promise<AttendanceRecord[]> {
     const rows = await getPrismaClient().attendanceRecord.findMany({
       where: { userId },

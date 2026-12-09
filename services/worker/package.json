@@ -13,7 +13,9 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@campusos/config": "0.1.0",
     "@campusos/database": "0.1.0",
+    "@campusos/observability": "0.1.0",
     "@campusos/push": "0.1.0",
     "@campusos/shared-types": "0.1.0",
     "bullmq": "6.7.13",

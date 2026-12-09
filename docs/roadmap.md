@@ -20,6 +20,15 @@ Status is explicit: nothing is marked "done" unless it exists in code.
 - [x] Web Push with VAPID, service worker, subscription management, delivery records
 - [x] Security tests: access control, IDOR, CSRF, tokens, upload/ownership, rate limiting, redaction
 
+## Milestone 4 — deployment & launch readiness (complete)
+
+- [x] Deployment architecture, environment audit, preflight and startup validation
+- [x] Structured logs, request IDs, error-tracking abstraction, health endpoints, admin ops dashboard
+- [x] Worker graceful shutdown, health checks, Redis version gate, retries/DLQ/restart verification
+- [x] Supabase storage audit, branded email templates, no token logging, self-only push test notification
+- [x] Account export/deletion, security headers/CORS, CI pipeline, load-test harness (10/50/100 users)
+- [x] Migration audit, clean/upgraded DB verification, backup restore test, staging/rollback docs
+
 ## Blocked on university authorization
 
 - [ ] Official JECRC/Mastersoft API and sandbox
